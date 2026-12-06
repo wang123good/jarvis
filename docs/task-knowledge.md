@@ -1,5 +1,15 @@
 # 任务知识应用
 
+## JARVIS OKF 补充检索
+
+Brain 导出副本通过 `brain_source_path`、`brain_source_id`（规范相对路径的 SHA-256）和 `brain_source_sha256` 校验原文。有效命中按原文去重并回链。原文哈希变化时，在 `stale_exports` 报告副本并跳过该内容。常规 Obsidian 整理排除 OKF 子树。
+
+普通任务检索与 Brain Router 的 JARVIS 项目检索排除专用 OKF 子树。Brain 的项目、主题和参考资料分层继续负责范围和原文治理。OKF 类型与状态只描述导出内容。已有验收样本用于检验检索链路。
+
+运行 `python -X utf8 scripts/task_knowledge.py search --layer project --okf 查询词` 可在原有检索后查询当前 Brain 的 `02 工作记录/任务总结/JARVIS/OKF/wiki`。入口核验当前项目和 Brain 绑定，向本地 Compiler 提供作用域内 Markdown 临时副本。额外结果带 Brain 相对路径、内容 SHA-256 和 Obsidian 打开链接。使用前应打开原文并核验其状态与来源。
+
+Compiler 固定为 GoogleCloudPlatform/knowledge-compiler 1.3.2，提交 `8d6e9e017b32199af958a52e3604a53d220b49c2`，安装在项目 `.local/knowledge-compiler/venv`。本入口仅调用本地 `vault_query`。OKF 子库缺失或查询失败时，原有结果仍可用，附带 `okf.status=unavailable`。省略 `--okf` 即恢复原有调用和结果格式。联邦检索、上游同步和生命周期钩子保持关闭。创建 OKF 子库与导入内容遵循 Brain 的具体写入审批及回读流程。
+
 需要证明旧知识实际帮助新任务时，使用[真实复用流程](brain-reuse.md)保存来源核验、判断变化、真实动作与产物；证据完整性检查不代替语义复核或用户验收。
 
 ## 任务回顾
