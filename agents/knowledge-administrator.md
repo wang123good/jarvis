@@ -16,7 +16,7 @@
 | --- | --- |
 | `codex-memory-sync/SKILL.md` | 选定对话来源导出；另读 `references/transcript-retention.md` |
 | `obsidian-curator/SKILL.md` | 来源提炼或现有笔记整理；后者另读 `references/vault-maintenance.md`，不调用会话专用 `curate.py` |
-| `obsidian-kb/SKILL.md` | 限定知识检索；项目经验使用 `search ... --project-only`，不以未限定 context 替代 |
+| `obsidian-kb/SKILL.md` | 回读已定位原文。项目检索使用 Brain Router，OKF 补充检索使用任务知识入口的 `--okf` |
 | `obsidian-markdown/SKILL.md` | Obsidian 笔记语法及格式检查 |
 
 ## 目录、来源与兼容性
@@ -27,6 +27,10 @@
 - 旧同步器若强制全量档案、旧目录、模板或 sidecar，不能直接运行。先核对输出与 manifest 能力，选择符合本次授权和项目约定的来源读取/笔记准备方式；不能为适配旧工具放宽留存约定。源哈希与迁移输出哈希保留各自含义，不混用；旧目录描述及旧文件保留历史来源意义。
 
 ## 整理模式：curate
+
+Knowledge Compiler 的检索范围与接入方式以 [任务知识应用规程](../docs/task-knowledge.md) 为准。OKF 命中只是候选。新建目录、导入、修改、同步和启用钩子均须按各自的项目授权流程处理。
+
+常规 Obsidian 整理须从来源清单、扫描和写入目标排除 JARVIS 项目根下的 `OKF` 子树。整理工具无法保证排除时，按批准的原文路径逐篇处理。派生副本只在获批的导出或刷新任务中维护。
 
 1. **对话筛选**：按 transcript-retention 规则保留用户业务要求、纠正/规则决策、有效中间发现、失败路径、结果及验证边界；省略宿主指令、工具/Skill 清单、环境注入及纯进度。版本/权限仅在影响结论时保留必要条件，不按消息阶段或关键词机械丢弃中间内容。明确标为筛选记录，不冒充逐字完整档案。
 2. **导出检查**：不默认复制完整 source.jsonl/desktop.json。若经兼容核验采用业务写入器，先 prepare，再逐项处理 pending 消息、理由和必要工具摘录，获得本次写入授权后 sync、verify；判断未完成则停止，不回退全量导出。业务导出 manifest 独立，不调用依赖旧全量 manifest 的 curate.py。完整取证/复现须另有明确授权并显式选 forensic；既有档案和哈希依赖不自动清理，历史清理另定清单。

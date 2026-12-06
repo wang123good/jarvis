@@ -5,6 +5,10 @@ description: Apply JARVIS project notes, topic knowledge, and reference material
 
 # Task Knowledge Use
 
+For a JARVIS project query that needs OKF ranking, use the optional read-only task knowledge entry point in `docs/task-knowledge.md`. Open the returned original and validate its source before adopting it.
+
+Use Brain Router for project discovery and Obsidian tools to read the selected original by path. Exclude the project OKF subtree from routine Obsidian curation.
+
 Work in the JARVIS project and read `docs/task-knowledge.md` for the current procedure. The parent task owns the authorized scope, its decisions and its evidence.
 
 1. Name the decision or check that could change. Choose project, topic, or reference knowledge based on the question. Use the project's resolved environment and an authorized scope for every query. If there is no meaningful decision or the applicable sources are unavailable, continue the underlying task and record a relevant gap.
