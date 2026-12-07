@@ -117,6 +117,9 @@ def search_okf(environment, project_root, terms, limit):
             raise ValueError('JARVIS OKF/wiki is missing or redirected')
         unreadable = []
         stale = []
+        unlinked = []
+        inactive = []
+        current_statuses = set(environment['resolved_pointer']['research_policy']['current_statuses'])
         allowed = note_scope(environment, 'project', None)
         for layer in ('domain', 'resource'):
             for folder in environment['resolved_pointer'].get('layers', {}).get(layer, []):
@@ -139,22 +142,29 @@ def search_okf(environment, project_root, terms, limit):
                 digest = hashlib.sha256(data).hexdigest()
                 try:
                     metadata, _ = split_frontmatter(data.decode('utf-8-sig'))
-                    if any(key.startswith('brain_source_') for key in metadata):
-                        source_name = metadata['brain_source_path']
-                        source = relative_to(vault, source_name, 'OKF source')
-                        if (source != vault / source_name or source.is_relative_to(root)
-                                or source.suffix.lower() != '.md'
-                                or not any(source.is_relative_to(base) for base in allowed)):
-                            raise ValueError('Invalid OKF source path')
-                        name = source.relative_to(vault).as_posix()
-                        if metadata['brain_source_id'] != hashlib.sha256(name.encode()).hexdigest():
-                            raise ValueError('Invalid OKF source ID')
-                        with source.open('rb') as stream:
-                            original = stream.read(256_001)
-                        digest = hashlib.sha256(original).hexdigest()
-                        if len(original) > 256_000 or digest != metadata['brain_source_sha256']:
-                            stale.append(path.relative_to(vault).as_posix())
-                            continue
+                    required = {'brain_source_path', 'brain_source_id', 'brain_source_sha256'}
+                    if not required.issubset(metadata):
+                        unlinked.append(path.relative_to(vault).as_posix())
+                        continue
+                    source_name = metadata['brain_source_path']
+                    source = relative_to(vault, source_name, 'OKF source')
+                    if (source != vault / source_name or source.is_relative_to(root)
+                            or source.suffix.lower() != '.md'
+                            or not any(source.is_relative_to(base) for base in allowed)):
+                        raise ValueError('Invalid OKF source path')
+                    name = source.relative_to(vault).as_posix()
+                    if metadata['brain_source_id'] != hashlib.sha256(name.encode()).hexdigest():
+                        raise ValueError('Invalid OKF source ID')
+                    with source.open('rb') as stream:
+                        original = stream.read(256_001)
+                    digest = hashlib.sha256(original).hexdigest()
+                    if len(original) > 256_000 or digest != metadata['brain_source_sha256']:
+                        stale.append(path.relative_to(vault).as_posix())
+                        continue
+                    original_meta, _ = split_frontmatter(original.decode('utf-8-sig'))
+                    if original_meta.get('status') not in current_statuses:
+                        inactive.append(path.relative_to(vault).as_posix())
+                        continue
                 except (OSError, KeyError, TypeError, ValueError):
                     unreadable.append(path.relative_to(vault).as_posix())
                     continue
@@ -181,7 +191,8 @@ def search_okf(environment, project_root, terms, limit):
             matches.append({'path': path, 'sha256': digest, 'obsidian_uri': uri,
                             'title': item['title'], 'excerpt': item['excerpt']})
         return {'status': 'ok', 'matches': matches[:limit], 'skipped_unreadable': unreadable,
-                'stale_exports': sorted(stale)}
+                'stale_exports': sorted(stale), 'unlinked_exports': sorted(unlinked),
+                'inactive_sources': sorted(inactive)}
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         reason = str(exc) if type(exc) is ValueError else type(exc).__name__
         return {'status': 'unavailable', 'reason': reason, 'matches': []}
