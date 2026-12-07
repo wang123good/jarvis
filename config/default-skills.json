@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "skills": [
+    {"name": "diagram-design", "purpose": "架构图、流程图、软件方案图", "repo": "cathrynlavery/diagram-design", "path": "skills/diagram-design", "ref": "b228c5d77794a84150fca41b22940bb316b1398d"},
+    {"name": "obsidian-markdown", "purpose": "Obsidian Markdown 笔记", "repo": "obsidianmd/obsidian-skills", "path": "plugins/obsidian/skills/obsidian-markdown", "ref": "79e85b73ef041fdfb6437ab3824e2fe29eda9244"},
+    {"name": "obsidian-bases", "purpose": "Obsidian Bases 视图", "repo": "obsidianmd/obsidian-skills", "path": "plugins/obsidian/skills/obsidian-bases", "ref": "79e85b73ef041fdfb6437ab3824e2fe29eda9244"},
+    {"name": "json-canvas", "purpose": "Obsidian Canvas 图谱", "repo": "obsidianmd/obsidian-skills", "path": "plugins/obsidian/skills/json-canvas", "ref": "79e85b73ef041fdfb6437ab3824e2fe29eda9244"}
+  ]
+}

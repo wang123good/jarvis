@@ -3,6 +3,11 @@
   "schema_version": 1,
   "task_id": "FILL-TASK-ID",
   "contract": {"file": "contract.md", "sha256": "FILL-CURRENT-CONTRACT-SHA256"},
+  "closeout": {
+    "review": {"file": "review.json", "sha256": "FILL-SHA256"},
+    "materials": {"file": "materials.json", "sha256": "FILL-SHA256"},
+    "receipt": {"file": "receipt.json", "sha256": "FILL-SHA256"}
+  },
   "business": {"status": "pending"},
   "notes": {"status": "pending"},
   "sources": [{"file": "FILL-TASK-RELATIVE-EVIDENCE", "sha256": "FILL-SHA256"}],

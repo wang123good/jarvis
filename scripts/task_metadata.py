@@ -1,0 +1,585 @@
+"""Allocate task IDs and validate structured task metadata stored in contract.md."""
+import argparse
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path, PureWindowsPath
+import re
+from uuid import uuid4
+
+
+ROOT = Path(__file__).resolve().parents[1]
+TASK_ROOT = ROOT / '.local/tasks'
+SHANGHAI = timezone(timedelta(hours=8))
+TASK_ID_PATTERN = re.compile(r'^T-(\d{4})-(\d{3,})$')
+TASK_DIRECTORY_PATTERN = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,79}$')
+METADATA_PATTERN = re.compile(
+    r'```json[ \t]+task-metadata[ \t]*\r?\n(?P<body>.*?)\r?\n```',
+    re.DOTALL,
+)
+STATUSES = (
+    '待澄清',
+    '待复核',
+    '执行中',
+    '待用户决策',
+    '已暂停',
+    '已交付待验收',
+    '已交付待笔记复核',
+    '已交付无需验收',
+    '已验收',
+    '已取消',
+    '失败/停止',
+)
+CONCLUSION_STATES = {'pending', 'complete', 'unknown', 'not_applicable'}
+SKILL_STATES = {
+    'not_evaluated',
+    'none',
+    'reuse_existing',
+    'template_or_script',
+    'skill_candidate',
+    'deferred',
+    'not_applicable',
+}
+DESIGN_STATES = {
+    'not_evaluated',
+    'none',
+    'candidate',
+    'adopted',
+    'rejected',
+    'deferred',
+    'not_applicable',
+}
+TITLE_SYNC_STATES = {'pending', 'synced', 'failed', 'unavailable', 'not_applicable'}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def now_text(value=None):
+    current = value or datetime.now(SHANGHAI)
+    return current.astimezone(SHANGHAI).replace(microsecond=0).isoformat()
+
+
+def parse_datetime(value, label):
+    require(isinstance(value, str) and value.strip(), f'{label} must be an ISO timestamp')
+    try:
+        parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    except ValueError as exc:
+        raise ValueError(f'{label} must be an ISO timestamp') from exc
+    require(parsed.tzinfo is not None, f'{label} must include a UTC offset')
+    return parsed
+
+
+def safe_relative_path(value, label):
+    require(isinstance(value, str) and value.strip(), f'{label} must be a nonempty relative path')
+    portable = value.replace('\\', '/')
+    require(not Path(portable).is_absolute() and not PureWindowsPath(value).drive
+            and '..' not in portable.split('/'), f'{label} must stay relative')
+
+
+def month_text(value):
+    require(isinstance(value, str) and re.fullmatch(r'\d{4}', value), 'Month must use YYMM')
+    month = int(value[2:])
+    require(1 <= month <= 12, 'Month must use YYMM with a month from 01 to 12')
+    return value
+
+
+def current_month(value=None):
+    return (value or datetime.now(SHANGHAI)).strftime('%y%m')
+
+
+def allocate_task_id(task_root=TASK_ROOT, month=None):
+    """Atomically reserve the next ID by creating its task directory."""
+    root = Path(task_root).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    prefix = f'T-{month_text(month or current_month())}-'
+    highest = 0
+    for child in root.iterdir():
+        if not child.is_dir():
+            continue
+        match = re.fullmatch(re.escape(prefix) + r'(\d{3,})', child.name)
+        if match:
+            highest = max(highest, int(match.group(1)))
+    candidate = highest
+    while True:
+        candidate += 1
+        task_id = f'{prefix}{candidate:03d}'
+        directory = root / task_id
+        try:
+            directory.mkdir()
+        except FileExistsError:
+            continue
+        return {'task_id': task_id, 'directory': str(directory), 'month': prefix[2:6]}
+
+
+def title_for(metadata):
+    return f"【{metadata['task_id']}】{metadata['task_name']}【{metadata['status']}】"
+
+
+def _validate_decision(value, field, allowed):
+    require(isinstance(value, dict) and set(value) == {'state', 'note'},
+            f'{field} needs state and note')
+    require(value['state'] in allowed, f'Invalid {field}.state')
+    require(value['note'] is None or
+            (isinstance(value['note'], str) and value['note'].strip()), f'Invalid {field}.note')
+
+
+def validate_metadata(metadata, expected_task_id=None):
+    require(isinstance(metadata, dict), 'Task metadata must be an object')
+    required = {
+        'schema_version', 'task_id', 'task_name', 'category', 'created_at',
+        'completed_at', 'status', 'conclusion', 'skill_decision',
+        'jarvis_design_decision', 'evidence', 'thread',
+    }
+    require(required <= set(metadata), 'Task metadata is missing required fields')
+    require(type(metadata['schema_version']) is int and metadata['schema_version'] == 1,
+            'Unsupported task metadata schema')
+    require(isinstance(metadata['task_id'], str) and TASK_ID_PATTERN.fullmatch(metadata['task_id']),
+            'Invalid task_id')
+    if expected_task_id is not None:
+        require(metadata['task_id'] == expected_task_id, 'Task ID does not match its directory')
+    require(isinstance(metadata['task_name'], str) and metadata['task_name'].strip()
+            and '\n' not in metadata['task_name'] and '\r' not in metadata['task_name'],
+            'task_name must be one nonempty line')
+    require(isinstance(metadata['category'], str) and metadata['category'].strip(),
+            'category must be nonempty')
+    parse_datetime(metadata['created_at'], 'created_at')
+    if metadata['completed_at'] is not None:
+        parse_datetime(metadata['completed_at'], 'completed_at')
+    require(metadata['status'] in STATUSES, 'Invalid task status')
+    conclusion = metadata['conclusion']
+    require(isinstance(conclusion, dict) and set(conclusion) == {'state', 'text'},
+            'conclusion needs state and text')
+    require(conclusion['state'] in CONCLUSION_STATES, 'Invalid conclusion.state')
+    require(conclusion['text'] is None or
+            (isinstance(conclusion['text'], str) and conclusion['text'].strip()),
+            'Invalid conclusion.text')
+    if conclusion['state'] == 'complete':
+        require(conclusion['text'] is not None, 'A complete conclusion needs text')
+    _validate_decision(metadata['skill_decision'], 'skill_decision', SKILL_STATES)
+    _validate_decision(metadata['jarvis_design_decision'], 'jarvis_design_decision', DESIGN_STATES)
+    evidence = metadata['evidence']
+    require(isinstance(evidence, list) and evidence, 'evidence must be a nonempty list')
+    for index, path in enumerate(evidence):
+        safe_relative_path(path, f'evidence[{index}]')
+    thread = metadata['thread']
+    require(isinstance(thread, dict) and
+            set(thread) == {'source_thread_id', 'task_thread_id', 'project_id', 'title_sync'},
+            'thread metadata is incomplete')
+    for field in ('source_thread_id', 'task_thread_id', 'project_id'):
+        require(thread[field] is None or
+                (isinstance(thread[field], str) and thread[field].strip()),
+                f'Invalid thread.{field}')
+    sync = thread['title_sync']
+    require(isinstance(sync, dict) and
+            set(sync) == {'status', 'expected_title', 'observed_title', 'checked_at', 'error'},
+            'thread.title_sync is incomplete')
+    require(sync['status'] in TITLE_SYNC_STATES, 'Invalid thread title sync status')
+    expected = title_for(metadata)
+    if sync['status'] == 'not_applicable':
+        require(thread['task_thread_id'] is None, 'A bound thread cannot have a not_applicable title sync')
+        require(sync['expected_title'] is None and sync['observed_title'] is None,
+                'A not_applicable title sync cannot carry titles')
+    else:
+        require(thread['task_thread_id'] is not None, 'Title sync requires a task_thread_id')
+        require(sync['expected_title'] == expected, 'Stored expected title is stale')
+    if sync['status'] == 'synced':
+        require(sync['observed_title'] == expected, 'Synced title does not match the task card')
+        parse_datetime(sync['checked_at'], 'thread.title_sync.checked_at')
+        require(sync['error'] is None, 'A synced title cannot carry an error')
+    elif sync['status'] == 'failed':
+        parse_datetime(sync['checked_at'], 'thread.title_sync.checked_at')
+        require(sync['observed_title'] is not None and sync['error'] is not None,
+                'A failed title sync needs observed title and error')
+    elif sync['status'] == 'pending':
+        require(sync['observed_title'] is None and sync['checked_at'] is None and sync['error'] is None,
+                'A pending title sync cannot claim an observation')
+    elif sync['status'] == 'unavailable':
+        parse_datetime(sync['checked_at'], 'thread.title_sync.checked_at')
+        require(sync['observed_title'] is None and isinstance(sync['error'], str)
+                and sync['error'].strip(),
+                'An unavailable thread needs a check time and reason, but no observed title')
+    return metadata
+
+
+def metadata_block(metadata):
+    return '```json task-metadata\n' + json.dumps(
+        metadata, ensure_ascii=False, indent=2) + '\n```'
+
+
+def load_structured_metadata(path, expected_task_id=None):
+    text = Path(path).read_text(encoding='utf-8')
+    match = METADATA_PATTERN.search(text)
+    require(match is not None, 'Missing task-metadata block')
+    try:
+        metadata = json.loads(match.group('body'))
+    except ValueError as exc:
+        raise ValueError(f'Invalid task-metadata JSON: {exc}') from exc
+    return validate_metadata(metadata, expected_task_id)
+
+
+def _line(text, label):
+    match = re.search(rf'(?m)^-\s*{re.escape(label)}[：:]\s*(.*)$', text)
+    return match.group(1).strip() if match else None
+
+
+def _status_from_line(value):
+    if value:
+        for status in sorted(STATUSES, key=len, reverse=True):
+            if status in value:
+                return status
+    return None
+
+
+def _timestamp_from_line(value):
+    if not value:
+        return None
+    match = re.search(r'\d{4}-\d{2}-\d{2}T[^\s；;，,）)]+(?:[+-]\d{2}:\d{2})?', value)
+    if not match:
+        return None
+    try:
+        parse_datetime(match.group(0), 'timestamp')
+    except ValueError:
+        return None
+    return match.group(0)
+
+
+def parse_legacy_contract(path, task_id):
+    text = Path(path).read_text(encoding='utf-8')
+    heading = re.search(r'(?m)^#\s+([^：:\r\n]+)[：:]\s*(.+)$', text)
+    heading_id = heading.group(1).strip() if heading else None
+    task_name = heading.group(2).strip() if heading else None
+    status = _status_from_line(_line(text, '状态'))
+    category = _line(text, '类别') or _line(text, '任务类别')
+    created_at = _timestamp_from_line(_line(text, '创建时间'))
+    completed_text = _line(text, '完成时间')
+    completed_at = None if completed_text and '未完成' in completed_text else _timestamp_from_line(completed_text)
+    conclusion_text = _line(text, '任务结论简报')
+    skill_text = _line(text, 'Skill 固化判断') or _line(text, 'Skill 决策')
+    design_text = _line(text, 'JARVIS 设计固化判断') or _line(text, '设计固化判断')
+    missing = []
+    for name, value in (
+        ('task_name', task_name),
+        ('category', category),
+        ('created_at', created_at),
+        ('status', status),
+        ('conclusion', conclusion_text),
+        ('skill_decision', skill_text),
+        ('jarvis_design_decision', design_text),
+    ):
+        if value is None:
+            missing.append(name)
+    warnings = []
+    if heading_id and heading_id != task_id:
+        warnings.append(f'Heading task ID {heading_id} differs from directory task ID {task_id}')
+    return {
+        'schema_version': 1,
+        'task_id': task_id,
+        'task_name': task_name,
+        'category': category,
+        'created_at': created_at,
+        'completed_at': completed_at,
+        'status': status,
+        'conclusion': {'state': 'unknown' if conclusion_text is None else 'complete',
+                       'text': conclusion_text},
+        'skill_decision': {'state': 'unknown' if skill_text is None else 'recorded',
+                           'note': skill_text},
+        'jarvis_design_decision': {'state': 'unknown' if design_text is None else 'recorded',
+                                   'note': design_text},
+        'evidence': ['contract.md'],
+        'thread': None,
+        '_metadata_kind': 'legacy',
+        '_missing_fields': missing,
+        '_warnings': warnings,
+    }
+
+
+def load_card(directory, task_id=None):
+    directory = Path(directory)
+    task_id = task_id or directory.name
+    contract = directory / 'contract.md'
+    require(contract.is_file(), 'Missing contract.md')
+    text = contract.read_text(encoding='utf-8')
+    if TASK_ID_PATTERN.fullmatch(task_id) and METADATA_PATTERN.search(text):
+        metadata = load_structured_metadata(contract, task_id)
+        metadata['_metadata_kind'] = 'structured'
+        metadata['_missing_fields'] = []
+        metadata['_warnings'] = []
+        return metadata
+    return parse_legacy_contract(contract, task_id)
+
+
+def _replace_status_line(text, status):
+    pattern = re.compile(r'(?m)^-\s*状态[：:].*$')
+    require(pattern.search(text) is not None, 'Task card is missing its status line')
+    return pattern.sub(f'- 状态：{status}', text, count=1)
+
+
+def write_metadata(contract, metadata):
+    contract = Path(contract)
+    validate_metadata(metadata, contract.parent.name)
+    original = contract.read_bytes()
+    text = original.decode('utf-8')
+    match = METADATA_PATTERN.search(text)
+    require(match is not None, 'Task card is missing its task-metadata block')
+    updated = text[:match.start()] + metadata_block(metadata) + text[match.end():]
+    updated = _replace_status_line(updated, metadata['status'])
+    temporary = contract.with_name(f'.{contract.name}.{uuid4().hex}.tmp')
+    try:
+        with temporary.open('x', encoding='utf-8', newline='\n') as stream:
+            stream.write(updated)
+        require(contract.read_bytes() == original, 'Task card changed while metadata was being updated')
+        os.replace(temporary, contract)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def _task_directory(task_root, task_id):
+    require(TASK_DIRECTORY_PATTERN.fullmatch(task_id), 'Invalid task directory ID')
+    root = Path(task_root).resolve()
+    directory = (root / task_id).resolve()
+    require(directory.parent == root and directory.is_dir(), 'Use an existing task directory')
+    return directory
+
+
+def set_status(task_root, task_id, status, completed_at=None, clear_completed_at=False):
+    require(status in STATUSES, 'Invalid task status')
+    require(not (completed_at and clear_completed_at), 'Choose set or clear completion time')
+    directory = _task_directory(task_root, task_id)
+    metadata = load_card(directory, task_id)
+    require(metadata['_metadata_kind'] == 'structured',
+            'Legacy task cards are read-only; add structured metadata before changing status')
+    metadata['status'] = status
+    if completed_at is not None:
+        parse_datetime(completed_at, 'completed_at')
+        metadata['completed_at'] = completed_at
+    elif clear_completed_at:
+        metadata['completed_at'] = None
+    sync = metadata['thread']['title_sync']
+    expected = title_for(metadata)
+    if metadata['thread']['task_thread_id'] is None:
+        sync.update(status='not_applicable', expected_title=None,
+                    observed_title=None, checked_at=None, error=None)
+    elif sync['status'] == 'unavailable':
+        sync['expected_title'] = expected
+    else:
+        sync.update(status='pending', expected_title=expected,
+                    observed_title=None, checked_at=None, error=None)
+    write_metadata(directory / 'contract.md', metadata)
+    return {'ok': True, 'task_id': task_id, 'status': status,
+            'completed_at': metadata['completed_at'], 'expected_title': expected,
+            'title_sync': metadata['thread']['title_sync']['status']}
+
+
+def check_title(task_root, task_id, observed_title, checked_at=None):
+    directory = _task_directory(task_root, task_id)
+    metadata = load_card(directory, task_id)
+    require(metadata['_metadata_kind'] == 'structured',
+            'Legacy task cards do not define title synchronization')
+    require(metadata['thread']['task_thread_id'] is not None,
+            'Task has no bound thread')
+    expected = title_for(metadata)
+    sync = metadata['thread']['title_sync']
+    sync['expected_title'] = expected
+    sync['observed_title'] = observed_title
+    sync['checked_at'] = checked_at or now_text()
+    if observed_title == expected:
+        sync['status'] = 'synced'
+        sync['error'] = None
+        ok = True
+    else:
+        sync['status'] = 'failed'
+        sync['error'] = 'Observed title does not match the task card'
+        ok = False
+    write_metadata(directory / 'contract.md', metadata)
+    return {'ok': ok, 'task_id': task_id, 'expected_title': expected,
+            'observed_title': observed_title, 'title_sync': sync['status'],
+            'error': sync['error']}
+
+
+def mark_thread_unavailable(task_root, task_id, reason, checked_at=None):
+    require(isinstance(reason, str) and reason.strip(), 'Thread unavailability needs a reason')
+    directory = _task_directory(task_root, task_id)
+    metadata = load_card(directory, task_id)
+    require(metadata['_metadata_kind'] == 'structured',
+            'Legacy task cards do not define title synchronization')
+    require(metadata['thread']['task_thread_id'] is not None, 'Task has no bound thread')
+    sync = metadata['thread']['title_sync']
+    sync.update(status='unavailable', expected_title=title_for(metadata),
+                observed_title=None, checked_at=checked_at or now_text(), error=reason)
+    write_metadata(directory / 'contract.md', metadata)
+    return {'ok': True, 'task_id': task_id, 'title_sync': sync['status']}
+
+
+def _date_value(metadata, field):
+    if field == 'created':
+        return metadata.get('created_at'), 'created_at'
+    if field == 'completed':
+        return metadata.get('completed_at'), 'completed_at'
+    if metadata.get('completed_at'):
+        return metadata['completed_at'], 'completed_at'
+    return metadata.get('created_at'), 'created_at'
+
+
+def _as_date(value):
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace('Z', '+00:00')).date()
+    except ValueError:
+        return None
+
+
+def _public_task(metadata):
+    return {
+        'task_id': metadata['task_id'],
+        'task_name': metadata['task_name'],
+        'category': metadata['category'],
+        'created_at': metadata['created_at'],
+        'completed_at': metadata['completed_at'],
+        'status': metadata['status'],
+        'conclusion': metadata['conclusion'],
+        'skill_decision': metadata['skill_decision'],
+        'jarvis_design_decision': metadata['jarvis_design_decision'],
+        'evidence': metadata['evidence'],
+        'metadata_kind': metadata['_metadata_kind'],
+        'missing_fields': metadata['_missing_fields'],
+        'warnings': metadata['_warnings'],
+    }
+
+
+def summarize(task_root=TASK_ROOT, from_date=None, to_date=None, date_field='created',
+              category=None, status=None):
+    require(date_field in ('created', 'completed', 'applicable'), 'Invalid date field')
+    start = date.fromisoformat(from_date) if from_date else None
+    end = date.fromisoformat(to_date) if to_date else None
+    require(not start or not end or start <= end, 'Start date must not be after end date')
+    root = Path(task_root).resolve()
+    require(root.is_dir(), 'Task root does not exist')
+    tasks, missing_contracts, invalid_cards, undated = [], [], [], []
+    legacy_ids = []
+    for directory in sorted((path for path in root.iterdir() if path.is_dir()),
+                            key=lambda path: (path.name[:2] != 'T-', path.name)):
+        contract = directory / 'contract.md'
+        if not contract.is_file():
+            missing_contracts.append(directory.name)
+            continue
+        try:
+            metadata = load_card(directory, directory.name)
+        except (OSError, ValueError, TypeError) as exc:
+            invalid_cards.append({'task_id': directory.name, 'error': str(exc)})
+            continue
+        if metadata['_metadata_kind'] == 'legacy':
+            legacy_ids.append(directory.name)
+        dated, basis = _date_value(metadata, date_field)
+        selected_date = _as_date(dated)
+        if selected_date is None:
+            undated.append(directory.name)
+            if start or end:
+                continue
+        if start and selected_date < start:
+            continue
+        if end and selected_date > end:
+            continue
+        if category is not None and metadata.get('category') != category:
+            continue
+        if status is not None and metadata.get('status') != status:
+            continue
+        task = _public_task(metadata)
+        task['date_value'] = dated
+        task['date_basis'] = basis
+        tasks.append(task)
+    status_counts = Counter(task['status'] or '未知' for task in tasks)
+    category_counts = Counter(task['category'] or '未知' for task in tasks)
+    return {
+        'ok': True,
+        'read_only': True,
+        'task_root': str(root),
+        'filters': {
+            'from': from_date,
+            'to': to_date,
+            'date_field': date_field,
+            'category': category,
+            'status': status,
+        },
+        'task_count': len(tasks),
+        'structured_count': sum(task['metadata_kind'] == 'structured' for task in tasks),
+        'legacy_count': sum(task['metadata_kind'] == 'legacy' for task in tasks),
+        'by_status': dict(sorted(status_counts.items())),
+        'by_category': dict(sorted(category_counts.items())),
+        'tasks': tasks,
+        'undated_task_ids': undated,
+        'legacy_directories': legacy_ids,
+        'missing_contracts': missing_contracts,
+        'invalid_cards': invalid_cards,
+        'date_note': 'Only explicit metadata dates are used; file modification time and thread titles are ignored.',
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--task-root', type=Path, default=TASK_ROOT,
+                        help='Override the task directory for tests or controlled inspection')
+    commands = parser.add_subparsers(dest='command', required=True)
+    allocate = commands.add_parser('allocate')
+    allocate.add_argument('--month', help='YYMM; defaults to the current Asia/Shanghai month')
+    show = commands.add_parser('show')
+    show.add_argument('task_id')
+    title = commands.add_parser('title')
+    title.add_argument('task_id')
+    change = commands.add_parser('set-status')
+    change.add_argument('task_id')
+    change.add_argument('status', choices=STATUSES)
+    completion = change.add_mutually_exclusive_group()
+    completion.add_argument('--completed-at')
+    completion.add_argument('--clear-completed-at', action='store_true')
+    check = commands.add_parser('check-title')
+    check.add_argument('task_id')
+    check.add_argument('--observed-title', required=True)
+    unavailable = commands.add_parser('mark-thread-unavailable')
+    unavailable.add_argument('task_id')
+    unavailable.add_argument('--reason', required=True)
+    summary = commands.add_parser('summary')
+    summary.add_argument('--from', dest='from_date')
+    summary.add_argument('--to', dest='to_date')
+    summary.add_argument('--date-field', choices=('created', 'completed', 'applicable'),
+                         default='created')
+    summary.add_argument('--category')
+    summary.add_argument('--status', choices=STATUSES)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == 'allocate':
+            result = allocate_task_id(args.task_root, args.month)
+        elif args.command == 'show':
+            directory = _task_directory(args.task_root, args.task_id)
+            result = load_card(directory, args.task_id)
+        elif args.command == 'title':
+            directory = _task_directory(args.task_root, args.task_id)
+            metadata = load_card(directory, args.task_id)
+            require(metadata['_metadata_kind'] == 'structured',
+                    'Legacy task cards do not define a synchronized thread title')
+            result = {'ok': True, 'task_id': args.task_id,
+                      'title': title_for(metadata)}
+        elif args.command == 'set-status':
+            result = set_status(args.task_root, args.task_id, args.status,
+                                args.completed_at, args.clear_completed_at)
+        elif args.command == 'check-title':
+            result = check_title(args.task_root, args.task_id, args.observed_title)
+        elif args.command == 'mark-thread-unavailable':
+            result = mark_thread_unavailable(args.task_root, args.task_id, args.reason)
+        else:
+            result = summarize(args.task_root, args.from_date, args.to_date,
+                               args.date_field, args.category, args.status)
+    except (OSError, ValueError, TypeError) as exc:
+        print(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=True))
+        return 2
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 3 if result.get('ok') is False else 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

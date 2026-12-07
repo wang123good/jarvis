@@ -13,4 +13,4 @@
 
 默认只保存在本任务 closure/；用户明确不整理或限定层级优先，已有旧卡的明确选择沿用。正式写库另提交具体目标、diff、基线、预算和冲突处理；候选复核不触发写库、发布或删除。
 
-可使用 `scripts/task_closure.py TASK-ID` 对 `closure/manifest.json` 做只读核对。manifest 字段：schema_version=1、task_id、contract（file/sha256）、business 和 notes（status；非 pending 状态须 basis、decision 文件引用）、sources（任务内 file/sha256 列表）、coverage、layers（summary/wiki/archive）、risk_review（file/sha256）。引用均为任务目录相对路径。candidate 文件限于 closure/，wiki 可 no_candidate 并附 reason；用户限定的层可 excluded 并附 reason、decision 文件引用。notes=skipped 仍须具体决定证据。此工具不认证用户身份、不代替语义复核，也不生成正式库内容。
+可使用 `scripts/task_closure.py TASK-ID` 对 `closure/manifest.json` 做只读核对。manifest 字段：schema_version=1、task_id、contract（file/sha256）、可选的 closeout（review/materials/receipt 三项 file/sha256）、business 和 notes（status；非 pending 状态须 basis、decision 文件引用）、sources（任务内 file/sha256 列表）、coverage、layers（summary/wiki/archive）、risk_review（file/sha256）。引用均为任务目录相对路径。candidate 文件限于 closure/，wiki 可 no_candidate 并附 reason；用户限定的层可 excluded 并附 reason、decision 文件引用。notes=skipped 仍须具体决定证据。此工具不认证用户身份、不代替语义复核，也不生成正式库内容。

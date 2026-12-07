@@ -63,6 +63,14 @@ Obsidian 承担本地中长期记忆大脑：保存项目知识、主题笔记�
 
 已批准的多步本地任务可采用 [长路径执行模式](docs/task-loop.md)。JARVIS 连续执行和修复，本地运行器记录每次尝试、验收证据和续作位置。
 
+真实新任务使用 `T-YYMM-NNN` 稳定编号，并在 `contract.md` 保存结构化元数据；旧 `JV-*` 卡保持原编号。可按日期、类别和状态只读汇总：
+
+```powershell
+python -X utf8 scripts/task_metadata.py summary --date-field created --from 2026-12-01 --to 2026-12-31
+```
+
+状态变化先更新任务卡，再同步专属 thread 标题并回读。编号分配、元数据校验和旧卡兼容说明见[任务生命周期规程](docs/task-lifecycle.md)。
+
 ## Obsidian Brain v1
 
 本地增量能力 **Brain V1.1：LLM Wiki** 提供来源版本登记、由活动模型生成的证据主题候选、差异预览、基线保护应用及来源变化复审。[使用、架构与能力对照](docs/brain-wiki.md)。新综合保持 review，人工验收与技术自检分开；Brain 能力版本独立于项目发布号。
@@ -201,3 +209,7 @@ python scripts/verify_installation.py --environment-only
 执行预算、重试上限和协作范围目前属于指令约定。硬预算控制、Worker 系统级访问隔离、常驻服务、自动跨会话学习，以及知识整理的完整恢复能力，均需另行实现和验证。
 
 日报与周报支持按需预览并写入 Obsidian，见 [生成日报与周报](docs/environment.md#生成日报与周报)。
+
+## 新用户默认 Skill
+
+初始化时在知识库验证后补齐 diagram-design、obsidian-markdown、obsidian-bases、json-canvas；先展示来源和目标，获得下载授权后安装，全部就绪才完成激活。仓库 skills/ 与 .agents/skills/ 已携带的能力自动排除，不重复下载。已有同名 Skill 保留；办公与图片等宿主插件另行提供，业务专用 Skill 按需安装。详见 [默认 Skill 清单](docs/default-skills.md) 与 [首次引导](docs/onboarding.md)。

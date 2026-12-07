@@ -20,7 +20,7 @@ class OnboardingTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.base = Path(directory.name).resolve()
         self.root = self.base / 'project'
-        for rel in ('config/defaults.json', '.codex/obsidian-kb.json'):
+        for rel in ('config/defaults.json', 'config/default-skills.json', '.codex/obsidian-kb.json'):
             target = self.root / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / rel, target)
@@ -30,6 +30,11 @@ class OnboardingTests(unittest.TestCase):
         onboarding.os.environ.pop(onboarding.environment.VAULT_ENV, None)
         patch.object(onboarding, 'fixed_drives', return_value=[]).start()
         patch.object(onboarding.Path, 'home', return_value=self.base).start()
+        patch.dict(onboarding.os.environ, {'CODEX_HOME': str(self.base / '.codex')}).start()
+        for row in onboarding.default_skills.load_manifest(self.root)['skills']:
+            entry = self.base / '.codex/skills' / row['name'] / 'SKILL.md'
+            entry.parent.mkdir(parents=True, exist_ok=True)
+            entry.write_text('---\nname: ' + row['name'] + '\ndescription: fixture\n---\n', encoding='utf-8')
         patch.object(onboarding, 'software', return_value={'executable': 'fixture/Obsidian.exe'}).start()
 
     def run_command(self, *args, expected=0):
@@ -44,6 +49,10 @@ class OnboardingTests(unittest.TestCase):
         self.run_command('start', '--request-ref', 'fixture-turn-1')
         self.run_command('nickname', '--skip')
         return self.run_command('select', kind, str(self.vault))
+
+    def prepare_skills(self):
+        preview = self.run_command('skills-plan')['skills_plan']
+        return self.run_command('skills-prepare', '--approved', preview['approval_code'])
 
     def test_entry_and_nickname_are_resumable(self):
         self.assertEqual(self.run_command('status')['stage'], 'start')
@@ -103,6 +112,9 @@ class OnboardingTests(unittest.TestCase):
         self.assertFalse(self.vault.exists())
         self.run_command('display', expected=2)
         verified = self.run_command('prepare', '--approved', approval)
+        self.assertEqual(verified['stage'], 'skills')
+        self.run_command('display', expected=2)
+        self.prepare_skills()
         source = self.vault / verified['proof']['path']
         self.assertIn('运行规程', source.read_text(encoding='utf-8'))
         self.assertTrue(verified['proof']['excerpt'])
@@ -126,6 +138,7 @@ class OnboardingTests(unittest.TestCase):
             stream.write('\n补充验证。\n')
         self.run_command('acknowledge', '--reply', displayed['reply'], expected=2)
         self.run_command('verify')
+        self.prepare_skills()
         displayed = self.run_command('display')
         activated = self.run_command('acknowledge', '--reply', displayed['reply'])
         self.assertEqual(activated['resume_request'], 'fixture-turn-1')
@@ -157,6 +170,21 @@ class OnboardingTests(unittest.TestCase):
         self.run_command('select', 'existing', str(self.vault), '--connector-vault',
                          str(self.base), expected=2)
         self.assertFalse((self.root / '.local/environment.json').exists())
+
+    def test_skills_removed_after_display_block_activation(self):
+        selection = self.preview()
+        self.run_command('prepare', '--approved', selection['approval_code'])
+        self.prepare_skills()
+        displayed = self.run_command('display')
+        entry = self.base / '.codex/skills/diagram-design/SKILL.md'
+        entry.unlink()
+        self.run_command('acknowledge', '--reply', displayed['reply'], expected=2)
+        self.assertEqual(self.run_command('status')['stage'], 'display')
+        entry.write_text('---\nname: diagram-design\ndescription: changed\n---\n')
+        self.run_command('acknowledge', '--reply', displayed['reply'], expected=2)
+        self.prepare_skills()
+        displayed = self.run_command('display')
+        self.assertEqual(self.run_command('acknowledge', '--reply', displayed['reply'])['stage'], 'activated')
 
 
 if __name__ == '__main__':

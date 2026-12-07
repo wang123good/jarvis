@@ -1,10 +1,54 @@
 # TASK-ID：任务名称
 
-- 状态：待澄清 / 待复核 / 执行中 / 待用户决策 / 已暂停 / 已交付待验收 / 已交付待笔记复核 / 已交付无需验收 / 已验收 / 已取消 / 失败或停止（选择一项）
-- task_id / contract_revision：稳定任务 ID / 从 1 递增；修订保留快照或精确差异及授权依据。
+```json task-metadata
+{
+  "schema_version": 1,
+  "task_id": "T-YYMM-NNN",
+  "task_name": "任务名称",
+  "category": "任务类别；按实际工作领域填写",
+  "created_at": "YYYY-MM-DDTHH:MM:SS+08:00",
+  "completed_at": null,
+  "status": "待复核",
+  "conclusion": {
+    "state": "pending",
+    "text": null
+  },
+  "skill_decision": {
+    "state": "not_evaluated",
+    "note": null
+  },
+  "jarvis_design_decision": {
+    "state": "not_evaluated",
+    "note": null
+  },
+  "evidence": [
+    "contract.md"
+  ],
+  "thread": {
+    "source_thread_id": null,
+    "task_thread_id": null,
+    "project_id": null,
+    "title_sync": {
+      "status": "not_applicable",
+      "expected_title": null,
+      "observed_title": null,
+      "checked_at": null,
+      "error": null
+    }
+  }
+}
+```
+
+- 状态：待澄清 / 待复核 / 执行中 / 待用户决策 / 已暂停 / 已交付待验收 / 已交付待笔记复核 / 已交付无需验收 / 已验收 / 已取消 / 失败/停止（选择一项；结构化块与此行由同一卡片维护）
+- task_id / contract_revision：新任务使用 `T-YYMM-NNN`，由 `scripts/task_metadata.py allocate --month <YYMM>` 原子预留；旧 `JV-*` 保留原编号。contract_revision 从 1 递增，修订保留快照或精确差异及授权依据。
+- 任务类别：与结构化块 `category` 一致，按实际工作领域填写，不凭文件名或聊天标题推断。
+- 时间字段：`created_at` 使用 Asia/Shanghai 带时区 ISO 时间；`completed_at` 只在实际完成时填写，否则保持 `null`，不以文件修改时间补齐。
+- 结构化权威：`contract.md` 仍是当前状态单一权威，其中 `task-metadata` JSON 块是机器可读部分；状态变化先用 `scripts/task_metadata.py set-status <task_id> <状态>` 更新卡片，再同步已绑定 thread。
+- 阶段汇总：运行 `python -X utf8 scripts/task_metadata.py summary`，按 `--from`、`--to`、`--date-field created|completed|applicable`、`--category`、`--status` 只读查询；旧卡缺失字段单列，不推断完成。
 - 任务归属：新任务 / 延续 / 子任务；适用时记录关联或父任务 ID 及关系。同一任务沿用已确认名称与稳定 ID；名称调整保留依据，不因返修或恢复重新立项。
+- 任务工作区：新长时任务默认使用 `.local/task-workspaces/<task_id>/{inputs,deliverables,scratch}`；由 `scripts/task_closeout.py workspace-init|workspace-intake|workspace-sync` 创建、摄入和目录级盘点。外部原件不移动；旧任务不自动迁移；项目源码、配置、Skill、Git 工作树和知识库正式文件仍是工作对象，不是可删副本。
 - plan_revision：计划修订独立递增。
-- 对话绑定：source_thread_id（来源）、task_thread_id（专属对话）、project_id、task_thread_title（任务名称【当前状态】）；旧 session_ids 如保留，只作关联历史，不代表专属绑定。
+- 对话绑定：source_thread_id（来源）、task_thread_id（专属对话）、project_id、task_thread_title（`【<task_id>】<任务名称>【<当前状态>】`）；旧 session_ids 如保留，只作关联历史，不代表专属绑定。
 - session_binding_status：待聊天授权 / 待创建 / 创建中 / 已创建待核验 / 已绑定 / 阻塞 / 结果未知（选择一项）；creation_attempt_id、创建回执、标题/项目独立回读、接收确认及替代关系：
 - 分流依据：真实新任务默认规划专属聊天，用户明确授权新建且符合宿主要求后创建；缺聊天授权先在当前聊天执行授权内步骤；既有绑定任务复用。接收交接为续作，模板/测试/补录不触发；创建结果未知先查证，命名或关联失败修复已有对话。
 - 交接包：按 templates/task-session-handoff.md 填写任务卡绝对路径、任务 ID、需求摘要、契约/计划修订、授权状态、待确认项、下一步及可读来源。建会话不构成执行批准，原对话保留。
@@ -22,6 +66,7 @@
 - 本次预算：主动执行上限、收敛检查点、截止时间、用户/外部等待边界、Worker 总数/并发、重试单位及上限、分支、费用边界；计量能力和未知项。不把检查点当总时限，恢复不清零。
 - 停止及升级条件：沿用默认规则，任务特殊要求另记。
 - 知识收尾：默认 closure/ 三层本地待复核（任务总结/wiki候选/过程归档），附风险、证据缺口和建议；无新增知识记无候选。用户明确不整理或限定层级及旧卡已确认选择优先。业务验收与笔记复核分开，接受候选不批准写库。具体来源、目标、差异、预算与基线另批后才写库；不发布或删除。复核用 templates/task-closure-review.md；哈希/状态用 scripts/task_closure.py 只读检查。
+- 闭环入口：复核事件用 `scripts/task_closeout.py review-init|review-record|review-status`；新长时任务先用 `workspace-init|workspace-intake|workspace-sync`，其他资料登记、归档、任务总结、回执和清理分别用 `materials-*`、`archive-apply`、`summary-write`、`receipt-*`、`cleanup-check|cleanup-apply`。机器只校验结构和哈希，不认证用户身份，不把候选升级为正式知识。
 
 ## 事前任务判断与人工复核（实质执行前填写）
 
@@ -45,7 +90,7 @@
 
 ## 对话创建与交接记录
 
-按时间追加创建意图、来源与项目、attempt_id、实际工具/回执、专属对话 ID、标题与项目回读、接收确认、异常和查证过程；卡片绑定是当前入口，回执是证据。结果未知不重复创建，接收方不得递归创建。宿主侧边栏显示效果单列已验证/未验证，不以工具回执冒充截图检查。
+按时间追加创建意图、来源与项目、attempt_id、实际工具/回执、专属对话 ID、标题与项目回读、接收确认、异常和查证过程；卡片绑定是当前入口，回执是证据。状态变化先更新卡片，再调用宿主更新标题，回读后用 `scripts/task_metadata.py check-title <task_id> --observed-title "<实际标题>"` 记录成功或待修复。结果未知不重复创建，接收方不得递归创建。宿主侧边栏显示效果单列已验证/未验证，不以工具回执冒充截图检查。
 
 ## 就绪核对
 
@@ -98,6 +143,8 @@
 
 逐项填写“验收项 | 通过/未通过/未验证 | 证据定位”，必需项未通过不标完成。记录实际验证、产物路径、验收证据与未验证项；自检和用户验收分开。耗时/成本未采集时如实说明。
 
+- Thread 释放空间摘要（进入“已交付待验收”必填）：运行 `python -X utf8 scripts/thread_storage.py --task-id <task_id>`，只记录 `可释放：<内容类别>；合计约 <本地可核验大小>`；删除前不执行删除，归档不计入释放。
+
 ## 反馈与演进候选
 
 用户反馈原意、可复用候选及状态；没有则注明无。不得在本卡内自行批准长期发布。
@@ -109,3 +156,12 @@
 - Skill 决策：无需/复用已有/模板或脚本/局部或判断方法/新 Skill/待证据；结合当前需求、已确认画像相关条目及来源、职责未知项、输入目标变化、复用收益、维护成本和适用边界；不推断画像、不强制 SOP。
 - 用户对 Skill 的决定：不做/延期/另立关联任务；有价值时集中询问，不自动发布。
 - 关闭检查：关联事项已验收/明确停止或转交、无活动执行或未知副作用、产物与恢复入口已交付、收尾已完成/跳过/转交、Skill 决定有记录。聊天关闭不授权归档或删除。
+
+## 复核回告、资料与清理记录
+
+- 复核定义/事件模板：`templates/task-review-definition.json`、`templates/task-review-event.json`。每次回告记录覆盖修订、交付版本、用户原话与定位；部分通过不覆盖未结项，退回只将相关项及依赖置为待重验。
+- 复核输出必须分开记录业务、知识、归档、回执、清理和 thread 可用性；最新事件未覆盖当前 contract_revision 或 closure manifest 哈希时，不得报告全部通过。
+- 资料清单：`templates/task-materials.json` 与 `templates/task-material-entry.json`。新任务工作区的 `inputs/`、`deliverables/` 以目录级条目自动盘点并完整归档，归档目标核验后可清理本地任务副本；`scratch/` 只按临时材料处理。用户外部原件和最终成果的长期留存仍须保留；临时材料只有无跨任务引用、内容未漂移且处于本次允许根内时才可进入清理候选。
+- 任务总结：按 resolver 项目根以 task_id 定位，保留 `type: task-summary`、`date`、`completed_on`、`task_status`、`review_status`；Brain `status` 与业务验收分开。总结链接全部保留资料、最终成果、原件、证据和回执。
+- 回执：持久化回执版本和送达/回读证据。回执失败或未知时保留持久入口，默认阻止依赖回显的会话删除。
+- 清理：请求模板 `templates/task-cleanup-request.json`；任务工作区请求须同时列出三个标准条目，脚本只处理清单批准、允许根内、内容未变且已完成归档回读的任务副本或临时项，不删除外部原件、合同、决定、恢复入口、项目工作文件或真实 thread。活动、等待、流式、状态未知及缺失留存时跳过；正式宿主操作单独记录。

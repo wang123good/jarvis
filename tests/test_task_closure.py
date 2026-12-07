@@ -136,6 +136,29 @@ class TaskClosureTests(unittest.TestCase):
         after = {p.relative_to(self.task): p.read_bytes() for p in self.task.rglob('*') if p.is_file()}
         self.assertEqual(before, after)
 
+    def test_optional_closeout_references_are_verified_without_breaking_old_manifest(self):
+        self.assertEqual(self.result()['closeout_verified'], [])
+        self.manifest['closeout'] = {
+            'review': self.file('review.json', '{}'),
+            'materials': self.file('materials.json', '{}'),
+            'receipt': self.file('receipt.json', '{}'),
+        }
+        self.assertEqual(
+            self.result()['closeout_verified'],
+            ['review.json', 'materials.json', 'receipt.json'],
+        )
+        (self.task / 'receipt.json').write_text('changed', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'Evidence changed'):
+            self.result()
+
+    def test_closeout_reference_group_is_complete(self):
+        self.manifest['closeout'] = {
+            'review': self.file('review.json', '{}'),
+            'materials': self.file('materials.json', '{}'),
+        }
+        with self.assertRaisesRegex(ValueError, 'review, materials and receipt'):
+            self.result()
+
     def test_cli_missing_task_fails_without_creation(self):
         result = subprocess.run([sys.executable, str(SCRIPTS / 'task_closure.py'), '../OUTSIDE'],
                                 capture_output=True, text=True)

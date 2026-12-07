@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 from resolve_environment import relative_to
+import task_metadata
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +18,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def checked_file(directory, entry, *, closure_only=False):
+def checked_file(directory, entry, *, closure_only=False, archived_copy=None):
     require(isinstance(entry, dict), 'File reference must be an object')
     name, digest = entry.get('file'), entry.get('sha256')
     require(isinstance(name, str) and name, 'Missing evidence file')
@@ -26,18 +27,84 @@ def checked_file(directory, entry, *, closure_only=False):
         require(path.is_relative_to((directory / 'closure').resolve()), 'Candidate must stay in closure/')
     require(path.is_file() and path.stat().st_size > 0, f'Missing or empty evidence: {name}')
     require(isinstance(digest, str) and re.fullmatch(r'[a-f0-9]{64}', digest), 'Invalid SHA-256')
-    require(hashlib.sha256(path.read_bytes()).hexdigest() == digest, f'Evidence changed: {name}')
+    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+        require(archived_copy is not None, f'Evidence changed: {name}')
+        archived_copy = Path(archived_copy)
+        require(archived_copy.is_file() and not archived_copy.is_symlink(),
+                f'Missing archived delivery evidence: {name}')
+        require(hashlib.sha256(archived_copy.read_bytes()).hexdigest() == digest,
+                f'Archived delivery evidence changed: {name}')
     return path
 
 
-def validate(directory, manifest):
+def _allowed_contract_update(archived, current):
+    old = archived.decode('utf-8')
+    new = current.decode('utf-8')
+    old_match = task_metadata.METADATA_PATTERN.search(old)
+    new_match = task_metadata.METADATA_PATTERN.search(new)
+    require(old_match is not None and new_match is not None,
+            'Delivery contract metadata is missing')
+    old_meta = json.loads(old_match.group('body'))
+    new_meta = json.loads(new_match.group('body'))
+    for metadata in (old_meta, new_meta):
+        for key in ('status', 'completed_at', 'conclusion'):
+            metadata.pop(key, None)
+        metadata['thread']['title_sync'] = None
+    require(old_meta == new_meta, 'Delivery contract scope changed')
+    def stable_body(value, match):
+        value = value[:match.start()] + '<task-metadata>' + value[match.end():]
+        value = value.replace('\r\n', '\n')
+        return re.sub(r'(?m)^- 状态：[^\r\n]*$', '- 状态：<review-state>', value)
+    old_body = stable_body(old, old_match)
+    new_body = stable_body(new, new_match)
+    require(new_body == old_body or new_body.startswith(
+        old_body.rstrip('\r\n') + '\n\n## 人工复核与清理续作'),
+        'Delivery contract body changed outside review closeout')
+
+
+def _allowed_review_update(archived, current):
+    old = json.loads(archived.decode('utf-8'))
+    new = json.loads(current.decode('utf-8'))
+    require(isinstance(old.get('events'), list) and isinstance(new.get('events'), list),
+            'Review event list is invalid')
+    old_events = old.pop('events')
+    new_events = new.pop('events')
+    require(old == new and new_events[:len(old_events)] == old_events,
+            'Review definition or previous events changed')
+
+
+def validate(directory, manifest, *, archived_root=None):
     require(isinstance(manifest, dict) and type(manifest.get('schema_version')) is int
             and manifest['schema_version'] == 1, 'Unsupported closure manifest')
     require(manifest.get('template_only', False) is False, 'Instantiate the manifest before validation')
     require(manifest.get('task_id') == directory.name, 'Task ID mismatch')
     require(isinstance(manifest.get('contract'), dict)
             and manifest['contract'].get('file') == 'contract.md', 'Pin the current contract.md')
-    checked_file(directory, manifest.get('contract'))
+    archived_root = Path(archived_root) if archived_root is not None else None
+    checked_file(directory, manifest.get('contract'), archived_copy=(
+        archived_root / 'task/contract.md' if archived_root is not None else None
+    ))
+    if archived_root is not None:
+        archived = archived_root / 'task/contract.md'
+        current = directory / 'contract.md'
+        if archived.is_file() and current.read_bytes() != archived.read_bytes():
+            _allowed_contract_update(archived.read_bytes(), current.read_bytes())
+    closeout = manifest.get('closeout')
+    closeout_verified = []
+    if closeout is not None:
+        require(isinstance(closeout, dict)
+                and set(closeout) == {'review', 'materials', 'receipt'},
+                'closeout must reference review, materials and receipt')
+        for label in ('review', 'materials', 'receipt'):
+            path = checked_file(directory, closeout[label], archived_copy=(
+                archived_root / 'task/review.json'
+                if archived_root is not None and label == 'review' else None
+            ))
+            if archived_root is not None and label == 'review':
+                archived = archived_root / 'task/review.json'
+                if archived.is_file() and path.read_bytes() != archived.read_bytes():
+                    _allowed_review_update(archived.read_bytes(), path.read_bytes())
+            closeout_verified.append(path.relative_to(directory).as_posix())
     business = manifest.get('business', {})
     notes = manifest.get('notes', {})
     require(isinstance(business, dict) and isinstance(notes, dict), 'Reviews must be objects')
@@ -92,6 +159,7 @@ def validate(directory, manifest):
         status = '已交付无需验收'
     return {'ok': True, 'task_id': directory.name, 'status': status,
             'business_status': acceptance, 'note_status': review,
+            'closeout_verified': closeout_verified,
             'vault_write_authorized': False, 'semantic_review_verified': False,
             'limitations': ['Hashes check file integrity, not truth or human approval authenticity.',
                             'No vault write, chat deletion, or business acceptance is performed.']}

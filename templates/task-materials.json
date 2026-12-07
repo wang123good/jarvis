@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "task_id": "T-YYMM-NNN",
+  "instance_id": "由 scripts/task_closeout.py materials-init 写入",
+  "project_id": "项目 ID",
+  "generated_at": "YYYY-MM-DDTHH:MM:SS+08:00",
+  "notes": [
+    "最终输出和本任务用户原件必须保留；临时项只有经过清理门禁才可处理。",
+    "新长时任务由 workspace-init 登记 inputs、deliverables、scratch 目录级条目；inputs/deliverables 归档回读成功后才可清理任务副本，scratch 仅按 temporary 处理。"
+  ],
+  "entries": []
+}

@@ -75,7 +75,7 @@
     "template": "up.example.json",
     "initialization": "ask-nickname-on-first-use"
   },
-  "control_plane_revision": "2026-11-26-default-loop-1",
+  "control_plane_revision": "2026-12-03-task-metadata-1",
   "verification_directory": ".local/verification-runs",
   "preflight_review": {
     "enabled": true,
@@ -100,6 +100,31 @@
     "reset_budget_on_resume": false,
     "state_storage": "task-card-and-append-only-key-events",
     "enforcement": "instructions-and-local-files-not-runtime-engine",
+    "task_metadata": {
+      "task_id_format": "T-YYMM-NNN",
+      "month_timezone": "Asia/Shanghai",
+      "scope": ".local/tasks",
+      "minimum_sequence_width": 3,
+      "sequence_expansion": "natural-decimal",
+      "cross_month_sequence": "reset-to-001",
+      "id_reuse_after_failed_creation": false,
+      "legacy_ids": "preserve-without-bulk-migration",
+      "allocator": "scripts/task_metadata.py",
+      "metadata_location": "contract.md#json-task-metadata",
+      "metadata_schema_version": 1,
+      "authority": "contract.md",
+      "summary": "scripts/task_metadata.py summary",
+      "thread_storage_estimator": "scripts/thread_storage.py",
+      "pending_acceptance_storage_summary": "content-categories-and-local-total",
+      "archive_counts_as_storage_release": false,
+      "date_fields": [
+        "created",
+        "completed",
+        "applicable"
+      ],
+      "file_mtime_is_task_date": false,
+      "thread_title_is_state_authority": false
+    },
     "closure": {
       "trigger": "task-delivery-local-candidates",
       "default_mode": "three-layer-local-awaiting-review",
@@ -132,10 +157,49 @@
       "default_note_review": "pending",
       "legacy_task_policy": "honor-existing-contract-no-retroactive-generation"
     },
+    "closeout": {
+      "script": "scripts/task_closeout.py",
+      "instructions": "docs/task-closeout.md",
+      "review_file": "review.json",
+      "materials_file": "materials.json",
+      "receipt_files": [
+        "receipt.json",
+        "receipt.md"
+      ],
+      "archive_root": "99 附件/任务归档/<task_id>",
+      "summary_name": "<task_id>.md",
+      "project_summary_status": "review",
+      "delivery_evidence": "manifest-sha256-and-user-locator",
+      "cleanup_gate": "terminal-reviews-verified-retention-delivered-receipt-known-thread-state",
+      "host_thread_operations": "native-tools-only",
+      "physical_reclaim_claim": "requires-separate-verification"
+    },
+    "task_workspace": {
+      "root": ".local/task-workspaces/<task_id>",
+      "directories": [
+        "inputs",
+        "deliverables",
+        "scratch"
+      ],
+      "init_command": "scripts/task_closeout.py workspace-init",
+      "intake_command": "scripts/task_closeout.py workspace-intake",
+      "sync_command": "scripts/task_closeout.py workspace-sync",
+      "archive_retained_directories": [
+        "inputs",
+        "deliverables"
+      ],
+      "cleanup_after_verified_archive": [
+        "inputs",
+        "deliverables"
+      ],
+      "temporary_directory": "scratch",
+      "external_original_mutation": false,
+      "legacy_task_migration": false
+    },
     "session_binding": {
       "trigger": "explicit-real-new-task-first-card",
       "create_dedicated_thread": true,
-      "title": "task-name-and-current-status",
+      "title": "【<task_id>】<任务名称>【<当前状态>】",
       "project": "same-project-local",
       "reuse_existing_task_thread": true,
       "handoff_template": "templates/task-session-handoff.md",

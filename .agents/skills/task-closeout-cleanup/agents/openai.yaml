@@ -1,0 +1,4 @@
+interface:
+  display_name: "JARVIS 任务闭环与清理"
+  short_description: "目录级工作区、Brain 归档、thread 回执与有界任务清理"
+  default_prompt: "Use $task-closeout-cleanup to close out a specific JARVIS task with directory-level inventory, verified archive, receipt, and cleanup gates."

@@ -1,0 +1,60 @@
+{
+  "id": "REV-YYYYMMDD-001",
+  "decided_at": "YYYY-MM-DDTHH:MM:SS+08:00",
+  "contract_revision": 1,
+  "delivery_version": "closure/manifest.json 的 SHA-256",
+  "source": {
+    "kind": "user_message",
+    "thread_id": "来源 thread ID",
+    "locator": "消息定位",
+    "quote": "用户复核原话"
+  },
+  "outcome": "partial",
+  "decisions": [
+    {
+      "item_id": "A1",
+      "status": "accepted",
+      "note": null
+    },
+    {
+      "item_id": "A2",
+      "status": "returned",
+      "note": "退回原因与下一步"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "R1",
+      "name": "新增要求",
+      "status": "open",
+      "next": "关联修订或后续任务"
+    }
+  ],
+  "states": {
+    "business": {
+      "status": "accepted",
+      "detail": "业务验收状态"
+    },
+    "knowledge": {
+      "status": "pending",
+      "detail": "知识与笔记复核状态"
+    },
+    "archive": {
+      "status": "verified",
+      "detail": "归档校验结果"
+    },
+    "receipt": {
+      "status": "pending",
+      "detail": "来源 thread 回执状态"
+    },
+    "cleanup": {
+      "status": "blocked",
+      "detail": "清理资格"
+    },
+    "thread": {
+      "status": "completed",
+      "detail": "thread 活动状态"
+    }
+  },
+  "gaps": []
+}

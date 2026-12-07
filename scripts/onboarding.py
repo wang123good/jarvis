@@ -15,6 +15,7 @@ import init_vault
 import resolve_environment as environment
 import setup_environment
 import obsidian_cli
+import default_skills
 from read_profile import load as load_profile
 
 ROOT = environment.ROOT
@@ -313,6 +314,8 @@ def execute(args, root):
         return status(root)
     if command == 'discover':
         return discovery(root)
+    if command == 'skills-plan':
+        return {'skills_plan': default_skills.plan(root)}
     state = read_state(root)
     if command == 'restart':
         if args.confirm != 'restart':
@@ -360,7 +363,7 @@ def execute(args, root):
         save(root, state)
         return status(root)
     if command == 'select':
-        if state.get('stage') not in ('selection', 'selected', 'preparing', 'verified', 'display'):
+        if state.get('stage') not in ('selection', 'selected', 'preparing', 'skills', 'verified', 'display'):
             raise ValueError('Start onboarding before choosing a vault')
         path = environment.absolute_path(args.path, 'selected vault')
         discover = discovery(root)
@@ -406,31 +409,45 @@ def execute(args, root):
         environment.require_write_ready(environment.resolve_environment(root, actual))
         init_brain(root, path)
         proof = verify_brain(root, path, actual)
-        state.update(stage='verified', proof=proof)
+        state.update(stage='skills', proof=proof)
         save(root, state)
-        return {'stage': 'verified', 'proof': proof}
+        return {'stage': 'skills', 'proof': proof, 'next': 'skills-plan'}
+    if command == 'skills-prepare':
+        if state.get('stage') not in ('skills', 'verified', 'display'):
+            raise ValueError('Verify the selected vault before preparing Skills')
+        proof = default_skills.provision(root, args.approved)
+        state.update(stage='verified', skills_proof=proof)
+        state.pop('receipt', None)
+        save(root, state)
+        return {'stage': 'verified', 'skills_proof': proof}
     if command == 'display':
         if state.get('stage') not in ('verified', 'display'):
             raise ValueError('Verify the selected vault before displaying examples')
+        skills_proof = default_skills.verify(root)
+        if skills_proof != state.get('skills_proof'):
+            raise ValueError('Default Skill baseline changed; run skills-plan then skills-prepare')
         if state['stage'] == 'verified':
             state.update(stage='display', receipt=token_hex(4))
             save(root, state)
         return {'stage': 'display', 'message': DISPLAY,
                 'reply': '已看到 ' + state['receipt']}
     if command == 'verify':
-        if state.get('stage') not in ('verified', 'display'):
+        if state.get('stage') not in ('skills', 'verified', 'display'):
             raise ValueError('Prepare the approved vault first')
         plan = state['change_plan']
         if args.connector_vault != plan['connector']:
             raise ValueError('Connector changed. Re-preview the selection.')
         proof = verify_brain(root, Path(plan['path']), args.connector_vault)
-        state.update(stage='verified', proof=proof)
+        state.update(stage='skills', proof=proof)
+        state.pop('skills_proof', None)
         state.pop('receipt', None)
         save(root, state)
-        return {'stage': 'verified', 'proof': proof}
+        return {'stage': 'skills', 'proof': proof, 'next': 'skills-plan'}
     if command == 'acknowledge':
         if state.get('stage') != 'display' or args.reply != '已看到 ' + state['receipt']:
             raise ValueError('A new user turn must contain the displayed receipt phrase')
+        if default_skills.verify(root) != state.get('skills_proof'):
+            raise ValueError('Default Skill baseline changed; prepare Skills and display again')
         plan = state['change_plan']
         current_proof = verify_brain(root, Path(plan['path']), args.connector_vault)
         if args.connector_vault != plan['connector'] or current_proof['source_sha256'] != state['proof']['source_sha256']:
@@ -438,6 +455,7 @@ def execute(args, root):
         settings = local_settings(root)
         settings['onboarding'] = {'activated': True, 'flow_version': PROTOCOL,
                                   'completed_at': datetime.now(ZONE).isoformat(),
+                                  'default_skills_manifest': state['skills_proof']['manifest_sha256'],
                                   'progress': 'display_confirmed', 'request_ref': state['request_ref']}
         local_path = root / setup_environment.ENVIRONMENT_REL
         setup_environment.atomic_write_bytes(local_path, setup_environment.json_bytes(settings))
@@ -450,7 +468,7 @@ def execute(args, root):
 def main(argv=None, root=ROOT):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
-    for name in ('status', 'discover', 'display', 'pause', 'resume'):
+    for name in ('status', 'discover', 'skills-plan', 'display', 'pause', 'resume'):
         commands.add_parser(name)
     commands.add_parser('start').add_argument('--request-ref', required=True)
     commands.add_parser('nickname').add_argument('--skip', action='store_true')
@@ -462,6 +480,7 @@ def main(argv=None, root=ROOT):
     prepare = commands.add_parser('prepare')
     prepare.add_argument('--approved', required=True)
     prepare.add_argument('--connector-vault')
+    commands.add_parser('skills-prepare').add_argument('--approved', required=True)
     commands.add_parser('verify').add_argument('--connector-vault')
     ack = commands.add_parser('acknowledge')
     ack.add_argument('--reply', required=True)
@@ -469,7 +488,7 @@ def main(argv=None, root=ROOT):
     args = parser.parse_args(argv)
     lock = environment.relative_to(root, '.local/onboarding.lock', 'onboarding lock')
     try:
-        if args.command in ('status', 'discover'):
+        if args.command in ('status', 'discover', 'skills-plan'):
             result = execute(args, root)
         else:
             lock.parent.mkdir(parents=True, exist_ok=True)

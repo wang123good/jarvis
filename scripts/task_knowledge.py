@@ -99,7 +99,7 @@ def search_notes(environment, layer, folder, terms, limit):
 def inspect_skill(project_root, skill_roots, name):
     if not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', name) or len(name) > 64:
         raise ValueError('Use an exact lowercase Skill identifier')
-    roots = [project_root / '.agents/skills', project_root / '.codex/skills',
+    roots = [project_root / 'skills', project_root / '.agents/skills', project_root / '.codex/skills',
              *map(Path, skill_roots)]
     roots = list(dict.fromkeys(path.resolve() for path in roots))
     matches = []

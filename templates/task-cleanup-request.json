@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "task_id": "T-YYMM-NNN",
+  "authorized_at": "YYYY-MM-DDTHH:MM:SS+08:00",
+  "authorization": {
+    "kind": "user_message",
+    "locator": "来源 thread 与消息定位",
+    "quote": "用户针对本次清理的明确原话"
+  },
+  "allowed_roots": [
+    ".local/verification-runs/T-YYMM-NNN"
+  ],
+  "entry_ids": [
+    "MAT-TEMP-001"
+  ],
+  "thread_states": [
+    {
+      "thread_id": "task-thread-id",
+      "status": "completed",
+      "evidence": "checks/task-thread-state.json"
+    },
+    {
+      "thread_id": "source-thread-id",
+      "status": "active",
+      "evidence": "checks/source-thread-state.json"
+    }
+  ]
+}

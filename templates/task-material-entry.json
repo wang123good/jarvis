@@ -1,0 +1,10 @@
+{
+  "id": "MAT-001",
+  "role": "final_output",
+  "retention": "required",
+  "source": "D:/absolute/path/to/source",
+  "target": "99 附件/任务归档/T-YYMM-NNN/output-name",
+  "referenced_by_task_ids": [],
+  "missing_reason": null,
+  "notes": "源路径只在实例本地任务清单中记录，不写入共享 Brain 规则。"
+}
