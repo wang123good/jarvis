@@ -298,13 +298,14 @@ def tokenize(value: str) -> list[str]:
     return result
 
 
-def iter_markdown(root: Path, vault: Path) -> Iterable[Path]:
+def iter_markdown(root: Path, vault: Path, excluded: Path | None = None) -> Iterable[Path]:
     for current, dirs, files in os.walk(root):
         parent = Path(current)
         dirs[:] = sorted(
             item
             for item in dirs
             if item not in SKIP_DIRS
+            and parent / item != excluded
             and not item.startswith(".")
             and (parent / item).resolve() == parent / item
         )
@@ -321,7 +322,8 @@ def read_scope(scope: Scope, vault: Path) -> tuple[list[Note], list[str]]:
     if not root.is_dir():
         return [], [f"Scope unavailable: {scope.root}"]
     notes, skipped = [], []
-    for path in iter_markdown(root, vault):
+    excluded = root / "OKF" if scope.source_project == "jarvis" and scope.layer == "project" else None
+    for path in iter_markdown(root, vault, excluded):
         try:
             raw = path.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeError):
