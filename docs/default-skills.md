@@ -36,7 +36,7 @@
 3. 将计划展示给新用户，取得对缺失项下载和目标目录的明确授权。批准码只绑定计划，不认证人类授权。全部就绪时属于检查，无需下载许可。
 4. 运行 `python -X utf8 scripts/onboarding.py skills-prepare --approved <approval_code>`。目标为实例 skill_roots 首项；未配置时是 `~/.codex/skills`，同时检查 `~/.agents/skills`。已有有效同名 Skill 跳过、不强制升级；同名目录缺入口或名字不符时停止并保护内容。
 5. 使用 Codex skill-installer helper 按固定提交下载到目标根内的临时目录，成功核对入口后才移入正式位置。失败记录在 `.local/default-skills.json`。重跑 skills-plan，对新计划确认后续作，仅补剩余项。进程异常退出残留的 `.jarvis-skill-*` 不视为正式 Skill，不自动删除未知残留。
-6. 全部默认项可定位后进入 verified，再继续 display 和下一条真实用户消息的 acknowledge。展示和激活前重新核对指纹；文件被删除或修改后需重新检查和展示。
+6. 全部默认项可定位并核验后进入 verified，随后在同一轮运行 display，复验默认 Skill、活动库和规则原文后自动激活并返回完整使用说明。无需用户回执；激活前若 Skill 被删除或修改，须重新检查并准备。
 
 已有激活实例不强制撤销激活。旧实例可只读运行 skills-plan 检查；本次不增加老用户迁移安装入口，明确重跑引导时沿原 restart 处理。新安装 Skill 下一轮可用，宿主实际发现和文件核验分开报告。
 

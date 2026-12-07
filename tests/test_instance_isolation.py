@@ -34,6 +34,12 @@ class InstanceIsolationTests(unittest.TestCase):
                     shutil.copytree(ROOT / folder, project / folder,
                                     ignore=shutil.ignore_patterns('__pycache__'))
                 shutil.copyfile(ROOT / 'up.example.json', project / 'up.example.json')
+                manifest = json.loads((project / 'config/default-skills.json').read_text(encoding='utf-8'))
+                for skill in manifest['skills']:
+                    entry = project / '.codex/skills' / skill['name'] / 'SKILL.md'
+                    entry.parent.mkdir(parents=True, exist_ok=True)
+                    entry.write_text(f"---\nname: {skill['name']}\ndescription: fixture\n---\n",
+                                     encoding='utf-8')
 
             def exercise(index):
                 project, vault, legacy = projects[index], vaults[index], vaults[1-index]
@@ -50,10 +56,11 @@ class InstanceIsolationTests(unittest.TestCase):
                 run('onboarding', 'start', '--request-ref', marker)
                 preview = run('onboarding', 'select', 'new', str(vault))
                 run('onboarding', 'prepare', '--approved', preview['approval_code'])
+                skills_plan = run('onboarding', 'skills-plan')['skills_plan']
+                run('onboarding', 'skills-prepare', '--approved', skills_plan['approval_code'])
                 self.assertTrue(run('persona', '--persist')['enabled'])
                 if index == 0:
-                    displayed = run('onboarding', 'display')
-                    run('onboarding', 'acknowledge', '--reply', displayed['reply'])
+                    self.assertEqual(run('onboarding', 'display')['stage'], 'activated')
                 self.assertEqual(run('onboarding', 'status')['stage'],
                                  'activated' if index == 0 else 'verified')
                 settings = run('resolve_environment', '--require-write-ready')
