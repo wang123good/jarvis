@@ -98,3 +98,5 @@ python scripts/verify_installation.py --environment-only --connector-vault "工�
 Worker 和管理员按需运行，依赖宿主实际能力；收尾按工具完成或停止，无销毁工具不声称已销毁。未注册长期命名子代理，不增加常驻进程、调度器或付费 API，不更改宿主沙箱、模型或审批。软预算、职责分工和恢复规程不构成系统级限额或隔离。
 
 新会话自动加载和实际遵循效果须另行观察；文件存在、接入检查通过不等于行为已验证。机制参考：[官方 AGENTS.md 文档](https://learn.chatgpt.com/docs/agent-configuration/agents-md)，不能据此推断未实现能力。
+
+新任务从 `python -X utf8 scripts/task_preflight.py` 开始；通过后用 `scripts/task_metadata.py allocate` 预留编号，实例化结构化卡片。聊天创建与交接前用 `--task-id`、`--proposed-title` 检查；标题必须为 `【<task_id>】<任务名称>【<当前状态>】`。分支缺少已批准能力时先报告并同步，不采用旧 JV 格式。
