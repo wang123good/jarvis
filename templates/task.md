@@ -1,10 +1,53 @@
 # TASK-ID：任务名称
 
-- 状态：待澄清 / 待复核 / 执行中 / 待用户决策 / 已暂停 / 已交付待验收 / 已交付待笔记复核 / 已交付无需验收 / 已验收 / 已取消 / 失败或停止（选择一项）
-- task_id / contract_revision：稳定任务 ID / 从 1 递增；修订保留快照或精确差异及授权依据。
+```json task-metadata
+{
+  "schema_version": 1,
+  "task_id": "T-YYMM-NNN",
+  "task_name": "任务名称",
+  "category": "任务类别；按实际工作领域填写",
+  "created_at": "YYYY-MM-DDTHH:MM:SS+08:00",
+  "completed_at": null,
+  "status": "待复核",
+  "conclusion": {
+    "state": "pending",
+    "text": null
+  },
+  "skill_decision": {
+    "state": "not_evaluated",
+    "note": null
+  },
+  "jarvis_design_decision": {
+    "state": "not_evaluated",
+    "note": null
+  },
+  "evidence": [
+    "contract.md"
+  ],
+  "thread": {
+    "source_thread_id": null,
+    "task_thread_id": null,
+    "project_id": null,
+    "title_sync": {
+      "status": "not_applicable",
+      "expected_title": null,
+      "observed_title": null,
+      "checked_at": null,
+      "error": null
+    }
+  }
+}
+```
+
+- 状态：待澄清 / 待复核 / 执行中 / 待用户决策 / 已暂停 / 已交付待验收 / 已交付待笔记复核 / 已交付无需验收 / 已验收 / 已取消 / 失败/停止（选择一项；结构化块与此行由同一卡片维护）
+- task_id / contract_revision：新任务使用 `T-YYMM-NNN`，由 `scripts/task_metadata.py allocate --month <YYMM>` 原子预留；旧 `JV-*` 保留原编号。contract_revision 从 1 递增，修订保留快照或精确差异及授权依据。
+- 任务类别：与结构化块 `category` 一致，按实际工作领域填写，不凭文件名或聊天标题推断。
+- 时间字段：`created_at` 使用 Asia/Shanghai 带时区 ISO 时间；`completed_at` 只在实际完成时填写，否则保持 `null`，不以文件修改时间补齐。
+- 结构化权威：`contract.md` 仍是当前状态单一权威，其中 `task-metadata` JSON 块是机器可读部分；状态变化先用 `scripts/task_metadata.py set-status <task_id> <状态>` 更新卡片，再同步已绑定 thread。
+- 阶段汇总：运行 `python -X utf8 scripts/task_metadata.py summary`，按 `--from`、`--to`、`--date-field created|completed|applicable`、`--category`、`--status` 只读查询；旧卡缺失字段单列，不推断完成。
 - 任务归属：新任务 / 延续 / 子任务；适用时记录关联或父任务 ID 及关系。同一任务沿用已确认名称与稳定 ID；名称调整保留依据，不因返修或恢复重新立项。
 - plan_revision：计划修订独立递增。
-- 对话绑定：source_thread_id（来源）、task_thread_id（专属对话）、project_id、task_thread_title（任务名称【当前状态】）；旧 session_ids 如保留，只作关联历史，不代表专属绑定。
+- 对话绑定：source_thread_id（来源）、task_thread_id（专属对话）、project_id、task_thread_title（`【<task_id>】<任务名称>【<当前状态>】`）；旧 session_ids 如保留，只作关联历史，不代表专属绑定。
 - session_binding_status：待聊天授权 / 待创建 / 创建中 / 已创建待核验 / 已绑定 / 阻塞 / 结果未知（选择一项）；creation_attempt_id、创建回执、标题/项目独立回读、接收确认及替代关系：
 - 分流依据：真实新任务默认规划专属聊天，用户明确授权新建且符合宿主要求后创建；缺聊天授权先在当前聊天执行授权内步骤；既有绑定任务复用。接收交接为续作，模板/测试/补录不触发；创建结果未知先查证，命名或关联失败修复已有对话。
 - 交接包：按 templates/task-session-handoff.md 填写任务卡绝对路径、任务 ID、需求摘要、契约/计划修订、授权状态、待确认项、下一步及可读来源。建会话不构成执行批准，原对话保留。
@@ -45,7 +88,7 @@
 
 ## 对话创建与交接记录
 
-按时间追加创建意图、来源与项目、attempt_id、实际工具/回执、专属对话 ID、标题与项目回读、接收确认、异常和查证过程；卡片绑定是当前入口，回执是证据。结果未知不重复创建，接收方不得递归创建。宿主侧边栏显示效果单列已验证/未验证，不以工具回执冒充截图检查。
+按时间追加创建意图、来源与项目、attempt_id、实际工具/回执、专属对话 ID、标题与项目回读、接收确认、异常和查证过程；卡片绑定是当前入口，回执是证据。状态变化先更新卡片，再调用宿主更新标题，回读后用 `scripts/task_metadata.py check-title <task_id> --observed-title "<实际标题>"` 记录成功或待修复。结果未知不重复创建，接收方不得递归创建。宿主侧边栏显示效果单列已验证/未验证，不以工具回执冒充截图检查。
 
 ## 就绪核对
 
@@ -97,6 +140,7 @@
 ## 验证、交付与限制
 
 逐项填写“验收项 | 通过/未通过/未验证 | 证据定位”，必需项未通过不标完成。记录实际验证、产物路径、验收证据与未验证项；自检和用户验收分开。耗时/成本未采集时如实说明。
+
 
 ## 反馈与演进候选
 

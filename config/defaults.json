@@ -75,7 +75,7 @@
     "template": "up.example.json",
     "initialization": "ask-nickname-on-first-use"
   },
-  "control_plane_revision": "2026-11-26-default-loop-1",
+  "control_plane_revision": "2026-12-08-task-governance-2",
   "verification_directory": ".local/verification-runs",
   "preflight_review": {
     "enabled": true,
@@ -135,7 +135,7 @@
     "session_binding": {
       "trigger": "explicit-real-new-task-first-card",
       "create_dedicated_thread": true,
-      "title": "task-name-and-current-status",
+      "title": "【<task_id>】<任务名称>【<当前状态>】",
       "project": "same-project-local",
       "reuse_existing_task_thread": true,
       "handoff_template": "templates/task-session-handoff.md",
@@ -159,6 +159,28 @@
     "complete_loop_default": true,
     "loop_runner_required": false,
     "authorized_execution": "continue-check-repair-without-reasking",
-    "default_applies_to": "clear-substantive-execution-intent-and-boundary"
+    "default_applies_to": "clear-substantive-execution-intent-and-boundary",
+    "task_metadata": {
+      "task_id_format": "T-YYMM-NNN",
+      "month_timezone": "Asia/Shanghai",
+      "scope": ".local/tasks",
+      "minimum_sequence_width": 3,
+      "sequence_expansion": "natural-decimal",
+      "cross_month_sequence": "reset-to-001",
+      "id_reuse_after_failed_creation": false,
+      "legacy_ids": "preserve-without-bulk-migration",
+      "allocator": "scripts/task_metadata.py",
+      "metadata_location": "contract.md#json-task-metadata",
+      "metadata_schema_version": 1,
+      "authority": "contract.md",
+      "summary": "scripts/task_metadata.py summary",
+      "date_fields": [
+        "created",
+        "completed",
+        "applicable"
+      ],
+      "file_mtime_is_task_date": false,
+      "thread_title_is_state_authority": false
+    }
   }
 }

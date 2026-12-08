@@ -1,0 +1,54 @@
+import json,shutil,subprocess,sys,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch
+SCRIPTS=Path(__file__).resolve().parents[1]/'scripts'
+sys.path.insert(0,str(SCRIPTS))
+import task_preflight,task_metadata
+import test_task_metadata
+
+class TaskPreflightTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.root=Path(self.tmp.name)
+        actual=SCRIPTS.parent
+        for name in ['scripts/task_metadata.py','scripts/task_preflight.py','scripts/read_rules.py','config/defaults.json','docs/rules/session.md','docs/task-lifecycle.md','templates/task.md']:
+            target=self.root/name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(actual/name,target)
+    def test_current_policy_passes_without_mutation(self):
+        before={p.relative_to(self.root):p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
+        self.assertTrue(task_preflight.check_governance(self.root)['ok'])
+        after={p.relative_to(self.root):p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
+        self.assertEqual(before,after)
+    def test_missing_helper_and_stale_policy_fail_before_allocation(self):
+        helper=self.root/'scripts/task_metadata.py';helper.unlink()
+        with self.assertRaisesRegex(ValueError,'missing scripts/task_metadata'):
+            task_preflight.check_governance(self.root)
+        shutil.copyfile(SCRIPTS/'task_metadata.py',helper)
+        policy=self.root/'docs/rules/session.md';policy.write_text('title without number',encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'stale ID/title'):
+            task_preflight.check_governance(self.root)
+        taskroot=self.root/'tasks'
+        with patch.object(task_metadata,'ROOT',self.root):
+            self.assertEqual(task_metadata.main(['--task-root',str(taskroot),'allocate','--month','2612']),2)
+        self.assertFalse(taskroot.exists())
+    def test_rule_route_blocks_missing_preflight(self):
+        (self.root/'scripts/task_preflight.py').unlink()
+        result=subprocess.run([sys.executable,str(self.root/'scripts/read_rules.py'),'new'],capture_output=True,text=True)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('task_preflight',result.stderr)
+    def test_new_chat_rejects_legacy_id_and_omitted_title_prefix(self):
+        tasks=self.root/'tasks';tasks.mkdir()
+        with self.assertRaisesRegex(ValueError,'New tasks require'):
+            task_preflight.check_new_task(tasks,'JV-20261208-ADB-001')
+        fixture=test_task_metadata.TaskMetadataTests();m=fixture.metadata()
+        directory=tasks/m['task_id'];directory.mkdir()
+        (directory/'contract.md').write_text('# test\n'+task_metadata.metadata_block(m),encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'Proposed chat title'):
+            task_preflight.check_new_task(tasks,m['task_id'],'测试任务【执行中】')
+        self.assertTrue(task_preflight.check_new_task(tasks,m['task_id'],task_metadata.title_for(m))['ok'])
+    def test_defaults_drift_blocks(self):
+        config=self.root/'config/defaults.json';d=json.loads(config.read_text(encoding='utf-8'))
+        d['task_lifecycle']['session_binding']['title']='任务名称【当前状态】';config.write_text(json.dumps(d),encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'defaults disagree'):
+            task_preflight.check_governance(self.root)
+
+if __name__=='__main__':unittest.main()

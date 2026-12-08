@@ -50,11 +50,14 @@ def main():
     parser.add_argument('routes', nargs='+', choices=ROUTES)
     args = parser.parse_args()
     try:
+        if {'task', 'new'} & set(args.routes):
+            from task_preflight import check_governance
+            check_governance(ROOT)
         output = [
             f'--- {ref} ---\n{read_document(ref).rstrip()}'
             for ref in references(args.routes)
         ]
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, ImportError, TypeError) as error:
         parser.exit(1, f'{error}\n')
     print('\n\n'.join(output))
 
