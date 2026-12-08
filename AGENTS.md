@@ -42,3 +42,5 @@
 | retention | 整理留存、知识收尾、长期能力及项目约定，`docs/rules/retention.md`、`docs/task-lifecycle.md`、`docs/environment.md` |
 | profile | 画像维护，`docs/rules/profile.md`、`docs/user-profile.md` |
 | persona | 开关启用后的首次装载与表达适配，`docs/rules/persona.md`、`docs/persona.md` |
+
+- **E09 任务编号前置检查** 新实质任务在建卡前先运行 `python -X utf8 scripts/task_preflight.py`，再加载 `new` 路由并用 `scripts/task_metadata.py allocate` 分配 `T-YYMM-NNN`。脚本缺失或规则不一致时停止建卡/创建聊天，报告当前检出与已批准规则漂移，不得手工编造 JV 编号。专属聊天标题必须包含编号：`【<task_id>】<任务名称>【<当前状态>】`，创建及接收前再运行带 `--task-id` 和 `--proposed-title` 的检查。旧卡保留编号；定向纠错保留旧编号映射及验收证据。
