@@ -1,0 +1,17 @@
+{
+  "revision": 1,
+  "contract_revision": 1,
+  "plan_revision": 1,
+  "parent_task_id": "S-YYMM-NNN",
+  "parent_thread_id": "<parent-thread-id>",
+  "child_task_id": "T-YYMM-NNN",
+  "child_thread_id": "<child-thread-id>",
+  "phase_id": "P01",
+  "outcome": "delivered",
+  "result": "<acceptance-by-acceptance result and known limitations>",
+  "budget": "<actual consumption, reserved and remaining>",
+  "open_items": "<remaining items, or none>",
+  "in_flight": "none",
+  "evidence": [{"file": "checks/result.md", "sha256": "<sha256>"}],
+  "summary": {"file": "closure/task-summary-r1.md", "sha256": "<sha256>"}
+}

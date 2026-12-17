@@ -12,7 +12,8 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 TASK_ROOT = ROOT / '.local/tasks'
 SHANGHAI = timezone(timedelta(hours=8))
-TASK_ID_PATTERN = re.compile(r'^T-(\d{4})-(\d{3,})$')
+TASK_ID_PATTERN = re.compile(r'^[TSL]-\d{2}(?:0[1-9]|1[0-2])-\d{3,}$')
+TASK_PREFIXES = {'execution': 'T', 'research': 'S', 'learning': 'L'}
 TASK_DIRECTORY_PATTERN = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,79}$')
 METADATA_PATTERN = re.compile(
     r'```json[ \t]+task-metadata[ \t]*\r?\n(?P<body>.*?)\r?\n```',
@@ -91,11 +92,15 @@ def current_month(value=None):
     return (value or datetime.now(SHANGHAI)).strftime('%y%m')
 
 
-def allocate_task_id(task_root=TASK_ROOT, month=None):
+def allocate_task_id(task_root=TASK_ROOT, month=None, task_type='execution', type_source=None):
     """Atomically reserve the next ID by creating its task directory."""
+    require(task_type in TASK_PREFIXES, 'Unknown task type')
+    if task_type != 'execution':
+        require(isinstance(type_source, str) and type_source.strip(),
+                'S/L allocation requires the explicit user initiation reference')
     root = Path(task_root).resolve()
     root.mkdir(parents=True, exist_ok=True)
-    prefix = f'T-{month_text(month or current_month())}-'
+    prefix = f'{TASK_PREFIXES[task_type]}-{month_text(month or current_month())}-'
     highest = 0
     for child in root.iterdir():
         if not child.is_dir():
@@ -112,7 +117,17 @@ def allocate_task_id(task_root=TASK_ROOT, month=None):
             directory.mkdir()
         except FileExistsError:
             continue
-        return {'task_id': task_id, 'directory': str(directory), 'month': prefix[2:6]}
+        if task_type != 'execution':
+            with (directory / 'type-source.json').open('x', encoding='utf-8') as stream:
+                json.dump({'task_id': task_id, 'task_type': task_type, 'type_source': type_source}, stream,
+                          ensure_ascii=False)
+        return {'task_id': task_id, 'directory': str(directory), 'month': prefix[2:6], 'task_type': task_type}
+
+
+def task_type_for(task_id):
+    if not TASK_ID_PATTERN.fullmatch(task_id):
+        return None
+    return next(kind for kind, prefix in TASK_PREFIXES.items() if prefix == task_id[0])
 
 
 def title_for(metadata):
@@ -141,6 +156,22 @@ def validate_metadata(metadata, expected_task_id=None):
             'Invalid task_id')
     if expected_task_id is not None:
         require(metadata['task_id'] == expected_task_id, 'Task ID does not match its directory')
+    kind = task_type_for(metadata['task_id'])
+    require(metadata.get('task_type', 'execution') == kind, 'Task type does not match its ID prefix')
+    if kind != 'execution':
+        require(isinstance(metadata.get('type_source'), str) and metadata['type_source'].strip(),
+                'S/L cards need the explicit user initiation reference')
+    parent = metadata.get('parent_task_id')
+    phase = metadata.get('phase_id')
+    if parent is not None or phase is not None:
+        require(kind == 'execution' and isinstance(parent, str) and
+                task_type_for(parent) in {'research', 'learning'}, 'Only T can be a child of S/L')
+        require(isinstance(phase, str) and re.fullmatch(r'P\d{2,}', phase), 'Child needs a phase ID')
+        require(all(isinstance(metadata.get(key), str) and metadata[key].strip()
+                    for key in ('parent_thread_id', 'dispatch_ref')), 'Child needs a parent thread and dispatch approval reference')
+    else:
+        require(metadata.get('parent_thread_id') is None and metadata.get('dispatch_ref') is None,
+                'Parent binding requires a parent task and phase')
     require(isinstance(metadata['task_name'], str) and metadata['task_name'].strip()
             and '\n' not in metadata['task_name'] and '\r' not in metadata['task_name'],
             'task_name must be one nonempty line')
@@ -309,6 +340,7 @@ def load_card(directory, task_id=None):
         metadata['_missing_fields'] = []
         metadata['_warnings'] = []
         return metadata
+    require(not task_id.startswith(('S-', 'L-')), 'S/L cards require a valid ID and structured metadata')
     return parse_legacy_contract(contract, task_id)
 
 
@@ -342,8 +374,22 @@ def _task_directory(task_root, task_id):
     require(TASK_DIRECTORY_PATTERN.fullmatch(task_id), 'Invalid task directory ID')
     root = Path(task_root).resolve()
     directory = (root / task_id).resolve()
-    require(directory.parent == root and directory.is_dir(), 'Use an existing task directory')
+    require(directory == root / task_id and directory.is_dir(), 'Use an existing task directory')
     return directory
+
+
+def linked_parent(task_root, child):
+    parent_id = child['parent_task_id']
+    directory = _task_directory(task_root, parent_id)
+    parent = load_structured_metadata(directory / 'contract.md', parent_id)
+    thread = parent['thread']
+    require(thread['task_thread_id'] is not None and thread['task_thread_id'] == child['parent_thread_id'],
+            'Parent thread binding does not match')
+    require(thread['project_id'] and thread['project_id'] == child['thread']['project_id'],
+            'Parent and child must belong to the same project')
+    require(child['thread']['source_thread_id'] == thread['task_thread_id'] and
+            child['thread']['task_thread_id'] != thread['task_thread_id'], 'Child needs a separate thread from its parent')
+    return parent
 
 
 def set_status(task_root, task_id, status, completed_at=None, clear_completed_at=False):
@@ -353,6 +399,10 @@ def set_status(task_root, task_id, status, completed_at=None, clear_completed_at
     metadata = load_card(directory, task_id)
     require(metadata['_metadata_kind'] == 'structured',
             'Legacy task cards are read-only; add structured metadata before changing status')
+    if metadata.get('parent_task_id') and status in {'已交付待笔记复核', '已验收', '已交付无需验收'}:
+        require(status != '已交付无需验收', 'Linked T children require human acceptance')
+        from long_task import require_parent_acceptance
+        require_parent_acceptance(task_root, task_id, status)
     metadata['status'] = status
     if completed_at is not None:
         parse_datetime(completed_at, 'completed_at')
@@ -373,6 +423,25 @@ def set_status(task_root, task_id, status, completed_at=None, clear_completed_at
     return {'ok': True, 'task_id': task_id, 'status': status,
             'completed_at': metadata['completed_at'], 'expected_title': expected,
             'title_sync': metadata['thread']['title_sync']['status']}
+
+
+def bind_thread(task_root, task_id, thread_id, project_id, observed_title):
+    from task_preflight import check_new_task
+    check_new_task(task_root, task_id, observed_title)
+    directory = _task_directory(task_root, task_id)
+    path = directory / 'contract.md'
+    metadata = load_structured_metadata(path, task_id)
+    thread = metadata['thread']
+    require(thread['project_id'] == project_id and project_id, 'Observed project does not match the card')
+    require(thread_id.strip() and thread_id != thread['source_thread_id'], 'Use a distinct dedicated thread')
+    require(thread['task_thread_id'] in (None, thread_id), 'Task already has a different bound thread')
+    thread['task_thread_id'] = thread_id
+    thread['title_sync'].update(status='synced', expected_title=observed_title, observed_title=observed_title,
+                                checked_at=now_text(), error=None)
+    if metadata.get('parent_task_id'):
+        linked_parent(task_root, metadata)
+    write_metadata(path, metadata)
+    return {'ok': True, 'task_id': task_id, 'thread_id': thread_id, 'project_id': project_id, 'title': observed_title}
 
 
 def check_title(task_root, task_id, observed_title, checked_at=None):
@@ -437,6 +506,9 @@ def _as_date(value):
 def _public_task(metadata):
     return {
         'task_id': metadata['task_id'],
+        'task_type': task_type_for(metadata['task_id']) if metadata['_metadata_kind'] == 'structured' else None,
+        'parent_task_id': metadata.get('parent_task_id'),
+        'phase_id': metadata.get('phase_id'),
         'task_name': metadata['task_name'],
         'category': metadata['category'],
         'created_at': metadata['created_at'],
@@ -453,7 +525,7 @@ def _public_task(metadata):
 
 
 def summarize(task_root=TASK_ROOT, from_date=None, to_date=None, date_field='created',
-              category=None, status=None):
+              category=None, status=None, task_type=None, parent_task_id=None):
     require(date_field in ('created', 'completed', 'applicable'), 'Invalid date field')
     start = date.fromisoformat(from_date) if from_date else None
     end = date.fromisoformat(to_date) if to_date else None
@@ -490,6 +562,10 @@ def summarize(task_root=TASK_ROOT, from_date=None, to_date=None, date_field='cre
         if status is not None and metadata.get('status') != status:
             continue
         task = _public_task(metadata)
+        if task_type is not None and task['task_type'] != task_type:
+            continue
+        if parent_task_id is not None and task['parent_task_id'] != parent_task_id:
+            continue
         task['date_value'] = dated
         task['date_basis'] = basis
         tasks.append(task)
@@ -505,8 +581,12 @@ def summarize(task_root=TASK_ROOT, from_date=None, to_date=None, date_field='cre
             'date_field': date_field,
             'category': category,
             'status': status,
+            'task_type': task_type,
+            'parent_task_id': parent_task_id,
         },
         'task_count': len(tasks),
+        'top_level_count': sum(not task['parent_task_id'] for task in tasks),
+        'child_count': sum(bool(task['parent_task_id']) for task in tasks),
         'structured_count': sum(task['metadata_kind'] == 'structured' for task in tasks),
         'legacy_count': sum(task['metadata_kind'] == 'legacy' for task in tasks),
         'by_status': dict(sorted(status_counts.items())),
@@ -527,6 +607,8 @@ def main(argv=None):
     commands = parser.add_subparsers(dest='command', required=True)
     allocate = commands.add_parser('allocate')
     allocate.add_argument('--month', help='YYMM; defaults to the current Asia/Shanghai month')
+    allocate.add_argument('--type', choices=TASK_PREFIXES, default='execution')
+    allocate.add_argument('--type-source', help='Reference to the explicit user initiation for S/L')
     show = commands.add_parser('show')
     show.add_argument('task_id')
     title = commands.add_parser('title')
@@ -540,6 +622,11 @@ def main(argv=None):
     check = commands.add_parser('check-title')
     check.add_argument('task_id')
     check.add_argument('--observed-title', required=True)
+    bind = commands.add_parser('bind-thread')
+    bind.add_argument('task_id')
+    bind.add_argument('--thread-id', required=True)
+    bind.add_argument('--project-id', required=True)
+    bind.add_argument('--observed-title', required=True)
     unavailable = commands.add_parser('mark-thread-unavailable')
     unavailable.add_argument('task_id')
     unavailable.add_argument('--reason', required=True)
@@ -550,12 +637,16 @@ def main(argv=None):
                          default='created')
     summary.add_argument('--category')
     summary.add_argument('--status', choices=STATUSES)
+    summary.add_argument('--type', choices=TASK_PREFIXES)
+    summary.add_argument('--parent-task-id')
     args = parser.parse_args(argv)
     try:
         if args.command == 'allocate':
             from task_preflight import check_governance
-            check_governance(ROOT)
-            result = allocate_task_id(args.task_root, args.month)
+            governance = check_governance(ROOT)
+            require(args.type == 'execution' or governance['long_task_allocation_enabled'],
+                    'New S/L allocation is disabled; existing cards remain readable')
+            result = allocate_task_id(args.task_root, args.month, args.type, args.type_source)
         elif args.command == 'show':
             directory = _task_directory(args.task_root, args.task_id)
             result = load_card(directory, args.task_id)
@@ -571,11 +662,13 @@ def main(argv=None):
                                 args.completed_at, args.clear_completed_at)
         elif args.command == 'check-title':
             result = check_title(args.task_root, args.task_id, args.observed_title)
+        elif args.command == 'bind-thread':
+            result = bind_thread(args.task_root, args.task_id, args.thread_id, args.project_id, args.observed_title)
         elif args.command == 'mark-thread-unavailable':
             result = mark_thread_unavailable(args.task_root, args.task_id, args.reason)
         else:
             result = summarize(args.task_root, args.from_date, args.to_date,
-                               args.date_field, args.category, args.status)
+                               args.date_field, args.category, args.status, args.type, args.parent_task_id)
     except (OSError, ValueError, TypeError) as exc:
         print(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=True))
         return 2
