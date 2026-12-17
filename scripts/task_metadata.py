@@ -1,7 +1,9 @@
 """Allocate task IDs and validate structured task metadata stored in contract.md."""
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
+from functools import wraps
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -55,6 +57,7 @@ DESIGN_STATES = {
     'not_applicable',
 }
 TITLE_SYNC_STATES = {'pending', 'synced', 'failed', 'unavailable', 'not_applicable'}
+REVISION_FIELDS = ('contract_revision', 'plan_revision')
 
 
 def require(condition, message):
@@ -158,6 +161,15 @@ def _validate_decision(value, field, allowed):
             (isinstance(value['note'], str) and value['note'].strip()), f'Invalid {field}.note')
 
 
+def validate_approved_revisions(value):
+    require(isinstance(value, dict) and set(value) == {*REVISION_FIELDS, 'approval_ref'},
+            'Approved revisions need contract_revision, plan_revision and approval_ref')
+    require(all(type(value[key]) is int and value[key] >= 1 for key in REVISION_FIELDS),
+            'Approved revisions must be positive integers')
+    require(isinstance(value['approval_ref'], str) and value['approval_ref'].strip(),
+            'Approved revisions need a human approval reference')
+
+
 def validate_metadata(metadata, expected_task_id=None):
     require(isinstance(metadata, dict), 'Task metadata must be an object')
     required = {
@@ -188,6 +200,9 @@ def validate_metadata(metadata, expected_task_id=None):
     else:
         require(metadata.get('parent_thread_id') is None and metadata.get('dispatch_ref') is None,
                 'Parent binding requires a parent task and phase')
+    if 'approved_revisions' in metadata:
+        require(parent is not None, 'Receipt revision approval is only for a linked T child')
+        validate_approved_revisions(metadata['approved_revisions'])
     require(isinstance(metadata['task_name'], str) and metadata['task_name'].strip()
             and '\n' not in metadata['task_name'] and '\r' not in metadata['task_name'],
             'task_name must be one nonempty line')
@@ -394,6 +409,53 @@ def _task_directory(task_root, task_id):
     return directory
 
 
+def require_unique_thread(task_root, task_id, project_id, thread_id):
+    if not thread_id or not project_id:
+        return
+    root = Path(task_root).resolve()
+    for directory in sorted(root.iterdir()):
+        if directory.name == task_id or not TASK_ID_PATTERN.fullmatch(directory.name):
+            continue
+        path = directory / 'contract.md'
+        if not path.is_file():
+            continue
+        require(path.resolve() == path, f'Redirected task card: {directory.name}')
+        match = METADATA_PATTERN.search(path.read_text(encoding='utf-8'))
+        if not match:
+            continue  # Historical cards without structured thread metadata cannot claim a thread.
+        try:
+            other = json.loads(match.group('body'))['thread']
+            other_project, other_thread = other['project_id'], other['task_thread_id']
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ValueError(f'Cannot verify thread ownership of {directory.name}') from exc
+        if (isinstance(other_project, str) and other_project.strip() == project_id.strip()
+                and isinstance(other_thread, str) and other_thread.strip() == thread_id.strip()):
+            raise ValueError(f'Thread is already bound to {directory.name} in this project')
+
+
+@contextmanager
+def task_mutation_lock(task_root):
+    path = Path(task_root).resolve() / '.thread-binding.lock'
+    try:
+        stream = path.open('x', encoding='utf-8')
+    except FileExistsError as exc:
+        raise ValueError('Task metadata or receipt writer is busy; check the existing writer before retrying') from exc
+    try:
+        with stream:
+            stream.write(str(os.getpid()))
+        yield
+    finally:
+        path.unlink()
+
+
+def serialized_mutation(operation):
+    @wraps(operation)
+    def locked(task_root, *args, **kwargs):
+        with task_mutation_lock(task_root):
+            return operation(task_root, *args, **kwargs)
+    return locked
+
+
 def linked_parent(task_root, child):
     parent_id = child['parent_task_id']
     directory = _task_directory(task_root, parent_id)
@@ -405,9 +467,54 @@ def linked_parent(task_root, child):
             'Parent and child must belong to the same project')
     require(child['thread']['source_thread_id'] == thread['task_thread_id'] and
             child['thread']['task_thread_id'] != thread['task_thread_id'], 'Child needs a separate thread from its parent')
+    require_unique_thread(task_root, parent_id, thread['project_id'], thread['task_thread_id'])
     return parent
 
 
+def _set_status_fields(metadata, status):
+    metadata['status'] = status
+    sync = metadata['thread']['title_sync']
+    expected = title_for(metadata)
+    if metadata['thread']['task_thread_id'] is None:
+        sync.update(status='not_applicable', expected_title=None,
+                    observed_title=None, checked_at=None, error=None)
+    elif sync['status'] == 'unavailable':
+        sync['expected_title'] = expected
+    else:
+        sync.update(status='pending', expected_title=expected,
+                    observed_title=None, checked_at=None, error=None)
+    return expected
+
+
+@serialized_mutation
+def record_approved_revisions(task_root, task_id, contract_revision, plan_revision, approval_ref):
+    directory = _task_directory(task_root, task_id)
+    path = directory / 'contract.md'
+    require(path.resolve() == path, 'Redirected task card is not allowed')
+    metadata = load_structured_metadata(path, task_id)
+    require(metadata.get('parent_task_id'), 'Expected a linked T child task')
+    approved = dict(contract_revision=contract_revision, plan_revision=plan_revision, approval_ref=approval_ref)
+    validate_approved_revisions(approved)
+    prior = metadata.get('approved_revisions')
+    result = {'ok': True, 'task_id': task_id, 'approved_revisions': approved}
+    if approved == prior:
+        return result
+    require(metadata['status'] not in {'已验收', '已取消', '已交付无需验收'},
+            'Child is closed; explicitly reopen before recording a new approval')
+    if prior is not None:
+        deltas = [approved[key] - prior[key] for key in REVISION_FIELDS]
+        require(all(delta in (0, 1) for delta in deltas) and any(deltas),
+                'Advance each changed approved revision by one; never reuse or roll back an approval')
+        require(approval_ref != prior['approval_ref'], 'New revisions need a new human approval reference')
+    metadata['approved_revisions'] = approved
+    if metadata['status'] == '已交付待笔记复核':
+        _set_status_fields(metadata, '已交付待验收')
+        metadata['completed_at'] = None
+    write_metadata(path, metadata)
+    return result
+
+
+@serialized_mutation
 def set_status(task_root, task_id, status, completed_at=None, clear_completed_at=False):
     require(status in STATUSES, 'Invalid task status')
     require(not (completed_at and clear_completed_at), 'Choose set or clear completion time')
@@ -419,22 +526,12 @@ def set_status(task_root, task_id, status, completed_at=None, clear_completed_at
         require(status != '已交付无需验收', 'Linked T children require human acceptance')
         from long_task import require_parent_acceptance
         require_parent_acceptance(task_root, task_id, status)
-    metadata['status'] = status
     if completed_at is not None:
         parse_datetime(completed_at, 'completed_at')
         metadata['completed_at'] = completed_at
     elif clear_completed_at:
         metadata['completed_at'] = None
-    sync = metadata['thread']['title_sync']
-    expected = title_for(metadata)
-    if metadata['thread']['task_thread_id'] is None:
-        sync.update(status='not_applicable', expected_title=None,
-                    observed_title=None, checked_at=None, error=None)
-    elif sync['status'] == 'unavailable':
-        sync['expected_title'] = expected
-    else:
-        sync.update(status='pending', expected_title=expected,
-                    observed_title=None, checked_at=None, error=None)
+    expected = _set_status_fields(metadata, status)
     write_metadata(directory / 'contract.md', metadata)
     return {'ok': True, 'task_id': task_id, 'status': status,
             'completed_at': metadata['completed_at'], 'expected_title': expected,
@@ -443,23 +540,25 @@ def set_status(task_root, task_id, status, completed_at=None, clear_completed_at
 
 def bind_thread(task_root, task_id, thread_id, project_id, observed_title):
     from task_preflight import check_new_task
-    check_new_task(task_root, task_id, observed_title)
     directory = _task_directory(task_root, task_id)
     path = directory / 'contract.md'
-    metadata = load_structured_metadata(path, task_id)
-    thread = metadata['thread']
-    require(thread['project_id'] == project_id and project_id, 'Observed project does not match the card')
-    require(thread_id.strip() and thread_id != thread['source_thread_id'], 'Use a distinct dedicated thread')
-    require(thread['task_thread_id'] in (None, thread_id), 'Task already has a different bound thread')
-    thread['task_thread_id'] = thread_id
-    thread['title_sync'].update(status='synced', expected_title=observed_title, observed_title=observed_title,
-                                checked_at=now_text(), error=None)
-    if metadata.get('parent_task_id'):
-        linked_parent(task_root, metadata)
-    write_metadata(path, metadata)
+    with task_mutation_lock(task_root):
+        check_new_task(task_root, task_id, observed_title)
+        metadata = load_structured_metadata(path, task_id)
+        thread = metadata['thread']
+        require(thread['project_id'] == project_id and project_id, 'Observed project does not match the card')
+        require(thread_id.strip() and thread_id == thread_id.strip() and thread_id != thread['source_thread_id'],
+                'Use a distinct dedicated thread without surrounding whitespace')
+        require(thread['task_thread_id'] in (None, thread_id), 'Task already has a different bound thread')
+        require_unique_thread(task_root, task_id, project_id, thread_id)
+        thread['task_thread_id'] = thread_id
+        thread['title_sync'].update(status='synced', expected_title=observed_title, observed_title=observed_title,
+                                    checked_at=now_text(), error=None)
+        write_metadata(path, metadata)
     return {'ok': True, 'task_id': task_id, 'thread_id': thread_id, 'project_id': project_id, 'title': observed_title}
 
 
+@serialized_mutation
 def check_title(task_root, task_id, observed_title, checked_at=None):
     directory = _task_directory(task_root, task_id)
     metadata = load_card(directory, task_id)
@@ -486,6 +585,7 @@ def check_title(task_root, task_id, observed_title, checked_at=None):
             'error': sync['error']}
 
 
+@serialized_mutation
 def mark_thread_unavailable(task_root, task_id, reason, checked_at=None):
     require(isinstance(reason, str) and reason.strip(), 'Thread unavailability needs a reason')
     directory = _task_directory(task_root, task_id)
@@ -636,6 +736,11 @@ def main(argv=None):
     completion = change.add_mutually_exclusive_group()
     completion.add_argument('--completed-at')
     completion.add_argument('--clear-completed-at', action='store_true')
+    approval = commands.add_parser('record-approved-revisions')
+    approval.add_argument('task_id')
+    approval.add_argument('--contract-revision', type=int, required=True)
+    approval.add_argument('--plan-revision', type=int, required=True)
+    approval.add_argument('--approval-ref', required=True)
     check = commands.add_parser('check-title')
     check.add_argument('task_id')
     check.add_argument('--observed-title', required=True)
@@ -677,6 +782,9 @@ def main(argv=None):
         elif args.command == 'set-status':
             result = set_status(args.task_root, args.task_id, args.status,
                                 args.completed_at, args.clear_completed_at)
+        elif args.command == 'record-approved-revisions':
+            result = record_approved_revisions(args.task_root, args.task_id, args.contract_revision,
+                                               args.plan_revision, args.approval_ref)
         elif args.command == 'check-title':
             result = check_title(args.task_root, args.task_id, args.observed_title)
         elif args.command == 'bind-thread':

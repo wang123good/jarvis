@@ -48,6 +48,7 @@
 - 阶段汇总：运行 `python -X utf8 scripts/task_metadata.py summary`，按 `--from`、`--to`、`--date-field created|completed|applicable`、`--category`、`--status` 只读查询；旧卡缺失字段单列，不推断完成。
 - 任务归属：新任务 / 延续 / 子任务；适用时记录关联或父任务 ID 及关系。同一任务沿用已确认名称与稳定 ID；名称调整保留依据，不因返修或恢复重新立项。
 - plan_revision：计划修订独立递增。
+- 关联 S/L 的 T 卡：保留各修订的快照或差异及人工批准依据；获批后通过 `task_metadata.py record-approved-revisions` 写入当前 `approved_revisions`（契约版本、计划版本、该组合的用户批准引用）。普通 T、S/L 不填此字段；不可凭旧回执或正文说明补造批准。详见 `docs/long-tasks.md`。
 - 对话绑定：source_thread_id（来源）、task_thread_id（专属对话）、project_id、task_thread_title（`【<task_id>】<任务名称>【<当前状态>】`）；旧 session_ids 如保留，只作关联历史，不代表专属绑定。
 - session_binding_status：待聊天授权 / 待创建 / 创建中 / 已创建待核验 / 已绑定 / 阻塞 / 结果未知（选择一项）；creation_attempt_id、创建回执、标题/项目独立回读、接收确认及替代关系：
 - 分流依据：真实新任务默认规划专属聊天，用户明确授权新建且符合宿主要求后创建；缺聊天授权先在当前聊天执行授权内步骤；既有绑定任务复用。接收交接为续作，模板/测试/补录不触发；创建结果未知先查证，命名或关联失败修复已有对话。

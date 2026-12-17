@@ -2,6 +2,7 @@
   "revision": 1,
   "contract_revision": 1,
   "plan_revision": 1,
+  "revision_approval_ref": "<approval-ref from the child task card>",
   "parent_task_id": "S-YYYY-NNN",
   "parent_thread_id": "<parent-thread-id>",
   "child_task_id": "T-YYMM-NNN",

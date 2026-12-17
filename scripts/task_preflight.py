@@ -32,6 +32,7 @@ def check_governance(root=ROOT):
 
 def check_new_task(task_root, task_id, proposed_title=None):
     from task_metadata import TASK_ID_PATTERN, _task_directory, linked_parent, load_structured_metadata, title_for
+    from task_metadata import require_unique_thread
     if not TASK_ID_PATTERN.fullmatch(task_id):
         raise ValueError('New tasks require an allocated T/S/L ID; legacy IDs are read-only')
     directory = _task_directory(task_root, task_id)
@@ -48,6 +49,8 @@ def check_new_task(task_root, task_id, proposed_title=None):
             raise ValueError('Long task needs the originating chat and a separate dedicated thread in its project')
     if metadata.get('parent_task_id'):
         linked_parent(task_root, metadata)
+    thread = metadata['thread']
+    require_unique_thread(task_root, task_id, thread['project_id'], thread['task_thread_id'])
     expected = title_for(metadata)
     if proposed_title is not None and proposed_title != expected:
         raise ValueError(f'Proposed chat title must equal {expected}')
