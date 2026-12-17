@@ -70,6 +70,8 @@ def run_checks(out, run_id, connector_vault=None, environment_only=False):
                   'templates/wiki/request.example.json', 'templates/wiki/candidate.example.json']
     resources += ['scripts/task_closure.py', 'templates/task-closure-review.md',
                   'templates/task-closure-manifest.json']
+    resources += ['scripts/long_task.py', 'scripts/task_metadata.py', 'scripts/task_preflight.py',
+                  'docs/long-tasks.md', 'templates/long-task/receipt.json', 'templates/long-task/phase-plan.json']
     resources += [
         'templates/brain/README.md',
         'templates/brain/首页.md',
