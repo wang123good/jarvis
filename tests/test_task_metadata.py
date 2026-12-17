@@ -1,3 +1,4 @@
+import hashlib
 import json
 from contextlib import redirect_stdout
 from concurrent.futures import ThreadPoolExecutor
@@ -116,11 +117,11 @@ class TaskMetadataTests(unittest.TestCase):
         directory = self.write_structured(metadata)
         result = task_metadata.set_status(
             self.root, metadata['task_id'], '已交付待验收',
-            completed_at='2026-12-03T12:00:00+08:00',
         )
         loaded = task_metadata.load_card(directory)
         self.assertEqual(loaded['status'], '已交付待验收')
-        self.assertEqual(loaded['completed_at'], '2026-12-03T12:00:00+08:00')
+        self.assertIsNone(loaded['completed_at'])
+        self.assertTrue(loaded['delivered_at'])
         self.assertEqual(loaded['thread']['title_sync']['status'], 'pending')
         self.assertEqual(result['expected_title'],
                          '【T-2612-001】测试任务【已交付待验收】')
@@ -149,10 +150,10 @@ class TaskMetadataTests(unittest.TestCase):
         task_metadata.mark_thread_unavailable(
             self.root, metadata['task_id'], 'No Codex thread found',
             checked_at='2026-12-03T18:54:00+08:00')
-        task_metadata.set_status(self.root, metadata['task_id'], '已验收')
+        task_metadata.set_status(self.root, metadata['task_id'], '已暂停')
         sync = task_metadata.load_card(directory)['thread']['title_sync']
         self.assertEqual(sync['status'], 'unavailable')
-        self.assertEqual(sync['expected_title'], '【T-2612-001】测试任务【已验收】')
+        self.assertEqual(sync['expected_title'], '【T-2612-001】测试任务【已暂停】')
         self.assertIsNone(sync['observed_title'])
         self.assertEqual(sync['error'], 'No Codex thread found')
 
@@ -169,6 +170,73 @@ class TaskMetadataTests(unittest.TestCase):
                          ['category', 'created_at', 'skill_decision',
                           'jarvis_design_decision'])
         self.assertIn(legacy.name, summary['undated_task_ids'])
+
+    def test_review_gate_timestamps_and_reopen(self):
+        card = self.metadata(task_thread_id=None)
+        directory = self.write_structured(card)
+        task_id = card['task_id']
+        def change(status, **kwargs):
+            return task_metadata.set_status(self.root, task_id, status, **kwargs)
+        with self.assertRaisesRegex(ValueError, 'delivery'):
+            change('已验收')
+        with self.assertRaisesRegex(ValueError, 'Completion'):
+            change('执行中', completed_at='2025-12-01T00:00:00Z')
+        change('已交付待验收')
+        with self.assertRaisesRegex(ValueError, 'manifest'):
+            change('已验收')
+        folder = directory / 'closure'
+        folder.mkdir()
+        def decision(name, status):
+            path = folder / name
+            path.write_text(status, encoding='utf-8')
+            return dict(status=status, basis='fixture', decision=dict(file='closure/' + name,
+                        sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+        manifest = dict(schema_version=1, task_id=task_id, contract=task_metadata.baseline_pin(directory / 'contract.md'),
+                        business=decision('business.md', 'accepted'), notes=decision('notes.md', 'skipped'))
+        (folder / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'order'):
+            change('已验收', completed_at='2025-12-01T00:00:00Z')
+        with self.assertRaisesRegex(ValueError, 'decisions'):
+            change('已交付无需验收')
+        change('已验收')
+        closed = task_metadata.load_card(directory)
+        self.assertEqual(closed['completed_at'], closed['closed_at'])
+        self.assertTrue(closed['accepted_at'])
+        with self.assertRaisesRegex(ValueError, 'Reopen'):
+            change('执行中')
+        change('待复核', reopen_ref='new user request')
+        change('执行中')
+        change('已交付待验收')
+        with self.assertRaisesRegex(ValueError, 'Evidence changed'):
+            change('已验收')
+
+    def test_summary_distinguishes_delivery_acceptance_closure_and_completion(self):
+        delivery = '2026-12-04T09:00:00+08:00'
+        acceptance = '2026-12-05T09:00:00+08:00'
+        closure = '2026-12-05T17:30:00Z'
+        pending = self.metadata(status='已交付待验收', completed_at=delivery)
+        pending['delivered_at'] = delivery
+        original = self.write_structured(pending) / 'contract.md'
+        before = original.read_bytes()
+        cancelled = self.metadata('T-2612-002', status='已取消', completed_at=closure)
+        cancelled['closed_at'] = closure
+        self.write_structured(cancelled)
+        waiting = self.metadata('T-2612-003', status='已交付待笔记复核')
+        waiting.update(delivered_at=delivery, accepted_at=acceptance)
+        self.write_structured(waiting)
+        for task_id, status in [('T-2612-004', '已验收'), ('T-2612-005', '已交付无需验收')]:
+            finished = self.metadata(task_id, status=status, completed_at=closure)
+            finished.update(delivered_at=delivery, accepted_at=acceptance, closed_at=closure)
+            self.write_structured(finished)
+        for field, count in [('delivered', 4), ('accepted', 3), ('closed', 3), ('completed', 2)]:
+            report = task_metadata.summarize(self.root, date_field=field)
+            self.assertEqual(report['task_count'], count, field)
+        report = task_metadata.summarize(self.root, '2026-12-06', '2026-12-06', date_field='completed')
+        self.assertEqual([item['task_id'] for item in report['tasks']], ['T-2612-004', 'T-2612-005'])
+        self.assertIn(pending['task_id'], report['undated_task_ids'])
+        self.assertEqual(task_metadata.summarize(self.root, date_field='applicable')['tasks'][0]['date_basis'],
+                         'created_at')
+        self.assertEqual(original.read_bytes(), before)
 
     def test_summary_filters_and_reports_missing_dates_without_inference(self):
         first = self.metadata(task_id='T-2612-001', name='一号', category='治理',

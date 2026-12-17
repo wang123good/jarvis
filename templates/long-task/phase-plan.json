@@ -3,6 +3,7 @@
   "parent_task_id": "S-YYYY-NNN",
   "contract_revision": 1,
   "plan_revision": 1,
+  "limits": {"steps": 6},
   "phases": [{
     "phase_id": "P01",
     "goal": "<goal>",
@@ -11,7 +12,8 @@
     "acceptance": [],
     "state": "not_started",
     "checkpoint": null,
-    "budget": {"limits": {}, "used": {}, "reserved": {}},
+    "budget": {"limits": {"steps": 6}, "used": {"steps": 0}, "reserved": {}},
+    "resolutions": {},
     "children": []
   }]
 }

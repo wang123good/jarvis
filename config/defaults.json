@@ -75,7 +75,7 @@
     "template": "up.example.json",
     "initialization": "ask-nickname-on-first-use"
   },
-  "control_plane_revision": "2026-12-08-task-governance-2",
+  "control_plane_revision": "2026-12-17-task-governance-3",
   "verification_directory": ".local/verification-runs",
   "preflight_review": {
     "enabled": true,
@@ -89,6 +89,11 @@
     "explicit_current_execution_can_satisfy_review": true
   },
   "task_lifecycle": {
+    "orchestration_policy": {
+      "completion": "A3",
+      "plan_approval": "B2",
+      "simple_task": "C2"
+    },
     "instructions": "docs/task-lifecycle.md",
     "intent_question": "only-when-ambiguous",
     "persistent_card_when_tracking_or_recovery_needed": true,
@@ -178,6 +183,9 @@
       "summary": "scripts/task_metadata.py summary",
       "date_fields": [
         "created",
+        "delivered",
+        "accepted",
+        "closed",
         "completed",
         "applicable"
       ],

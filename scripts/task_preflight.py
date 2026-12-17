@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TITLE_FORMAT = '【<task_id>】<任务名称>【<当前状态>】'
+SUPPORTED_POLICY = {'completion': 'A3', 'plan_approval': 'B2', 'simple_task': 'C2'}
 
 
 def check_governance(root=ROOT):
@@ -14,6 +15,9 @@ def check_governance(root=ROOT):
             raise ValueError(f'Task governance incomplete: missing scripts/{name}; synchronize approved rules, never invent a legacy ID')
     config = json.loads((root / 'config/defaults.json').read_text(encoding='utf-8'))
     lifecycle = config.get('task_lifecycle', {})
+    policy = lifecycle.get('orchestration_policy')
+    if policy != SUPPORTED_POLICY:
+        raise ValueError('Task governance incomplete: expected approved A3 / B2 / C2 policy')
     metadata = lifecycle.get('task_metadata', {})
     formats = {'execution': 'T-YYMM-NNN', 'research': 'S-YYYY-NNN', 'learning': 'L-YYYY-NNN'}
     if (metadata.get('task_id_format') != 'T-YYMM-NNN'
@@ -26,12 +30,13 @@ def check_governance(root=ROOT):
         text = (root / name).read_text(encoding='utf-8')
         if any(value not in text for value in formats.values()) or TITLE_FORMAT not in text:
             raise ValueError(f'Task governance incomplete: stale ID/title rules in {name}')
-    return {'ok': True, 'read_only': True, 'task_id_format': 'T-YYMM-NNN', 'title_format': TITLE_FORMAT,
+    return {'ok': True, 'read_only': True, 'orchestration_policy': policy,
+            'task_id_format': 'T-YYMM-NNN', 'title_format': TITLE_FORMAT,
             'task_id_formats': formats, 'long_task_allocation_enabled': metadata['long_task_allocation_enabled']}
 
 
 def check_new_task(task_root, task_id, proposed_title=None):
-    from task_metadata import TASK_ID_PATTERN, _task_directory, linked_parent, load_structured_metadata, title_for
+    from task_metadata import TASK_ID_PATTERN, _task_directory, load_structured_metadata, title_for
     from task_metadata import require_unique_thread
     if not TASK_ID_PATTERN.fullmatch(task_id):
         raise ValueError('New tasks require an allocated T/S/L ID; legacy IDs are read-only')
@@ -48,7 +53,8 @@ def check_new_task(task_root, task_id, proposed_title=None):
         if not thread['source_thread_id'] or not thread['project_id'] or thread['source_thread_id'] == thread['task_thread_id']:
             raise ValueError('Long task needs the originating chat and a separate dedicated thread in its project')
     if metadata.get('parent_task_id'):
-        linked_parent(task_root, metadata)
+        from task_phases import check_dispatch
+        check_dispatch(task_root, metadata)
     thread = metadata['thread']
     require_unique_thread(task_root, task_id, thread['project_id'], thread['task_thread_id'])
     expected = title_for(metadata)

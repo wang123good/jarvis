@@ -33,6 +33,17 @@ def text(value):
     return isinstance(value, str) and bool(value.strip())
 
 
+def partial_scope(value):
+    try:
+        scope = json.loads(value) if text(value) else value
+    except ValueError as exc:
+        raise ValueError('Partial disposition must be a JSON object') from exc
+    require(isinstance(scope, dict) and all(text(scope.get(field)) for field in
+            ('accepted', 'remaining', 'owner', 'destination')) and type(scope.get('blocking')) is bool,
+            'Partial disposition needs accepted, remaining, owner, destination and blocking')
+    return scope
+
+
 def context(root, task_id):
     child_dir = _task_directory(root, task_id)
     child = load_structured_metadata(local(child_dir, 'contract.md'), task_id)
@@ -146,8 +157,21 @@ def snapshot(child_dir, child, log, revision=None):
             expected = receipt['child_thread_id'] if name == 'sent' else receipt['parent_thread_id']
             require(event.get('thread_id') == expected and text(event.get('ref')), f'Invalid {name} event binding')
             if name == 'decide' and event.get('decision') == 'accepted_partial':
-                require(text(event.get('disposition')), 'Partial acceptance needs a disposition for remaining work')
+                require(event.get('disposition'), 'Partial acceptance needs a disposition for remaining work')
             events[name] = event
+    notes = events.get('notes')
+    while notes and notes['decision'] == 'returned':
+        number = notes.get('round', 1) + 1
+        path = local(log, f'{revision}.notes-{number}.json')
+        if not path.exists():
+            break
+        notes = read(path)
+        require(notes.get('round') == number and notes.get('receipt_sha256') == digest and
+                notes.get('thread_id') == receipt['parent_thread_id'] and text(notes.get('ref')),
+                'Invalid notes revision binding')
+        if verify_evidence and notes['decision'] != 'skipped':
+            pin(child_dir, notes.get('candidate'))
+        events['notes'] = notes
     delivery = 'received' if 'received' in events else 'sent' if 'sent' in events else 'pending'
     return dict(state, file=str(file), sha256=digest, receipt=receipt, delivery=delivery, events=events,
                 revision_status=status, evidence_verified=verify_evidence)
@@ -159,12 +183,22 @@ def require_parent_acceptance(root, task_id, status):
     if state['revision_status'] != 'no_receipt':
         require_current(state['revision_status'])
     events = state.get('events', {})
-    require(events.get('decide', {}).get('decision') in ('accepted', 'accepted_partial'),
+    require(child.get('reopened_approval') != child.get('approved_revisions'), 'Reopened child needs new approval')
+    require('received' in events and events.get('decide', {}).get('decision') in ('accepted', 'accepted_partial'),
             'Latest receipt needs human acceptance in the parent chat')
     require(state['receipt']['in_flight'] == 'none', 'Resolve in-flight work before closing')
-    if status != '已交付待笔记复核':
-        require(events.get('notes', {}).get('decision') in ('approved', 'skipped'),
+    decision = events['decide']
+    notes = events.get('notes', {})
+    if status == '笔记待修改':
+        require(notes.get('decision') == 'returned', 'Parent must return notes first')
+    elif status == '已交付待笔记复核':
+        require(not notes, 'Use the latest notes decision')
+    else:
+        require(notes.get('decision') in ('approved', 'skipped'),
                 'Latest receipt needs a human notes decision before closing')
+    scope = partial_scope(decision['disposition']) if decision['decision'] == 'accepted_partial' else None
+    return {'business': decision['decision'], 'business_ref': decision['ref'], 'partial': scope,
+            'notes': notes.get('decision', 'pending'), 'notes_ref': notes.get('ref'), 'receipt': state['sha256']}
 
 
 def run(root, args):
@@ -207,11 +241,12 @@ def run(root, args):
             elif args.command == 'decide':
                 require('received' in events, 'Parent must receive this receipt before deciding')
                 if args.decision == 'accepted_partial':
-                    require(text(args.disposition), 'Partial acceptance needs a disposition for remaining work')
-                    event['disposition'] = args.disposition
+                    event['disposition'] = partial_scope(args.disposition)
                 else:
                     require(args.disposition is None, 'Disposition is only for partial acceptance')
                 if args.decision != 'returned':
+                    require(args.decision != 'accepted' or state['receipt']['open_items'] == 'none',
+                            'Use partial acceptance for open items')
                     require(args.decision != 'accepted' or state['receipt']['outcome'] == 'delivered',
                             'Use accepted_partial for an incomplete result')
                     require(state['receipt']['in_flight'] == 'none', 'Resolve in-flight work before accepting')
@@ -221,10 +256,23 @@ def run(root, args):
                         'Review notes after business acceptance')
                 event['decision'] = args.decision
             prior = events.get(args.command)
+            suffix = args.command
+            if args.command == 'notes' and prior and prior['decision'] == 'returned' and prior['ref'] != args.ref:
+                number = prior.get('round', 1) + 1
+                event['round'] = number
+                suffix = f'notes-{number}'
+                if args.decision != 'skipped':
+                    require(text(args.candidate) and args.candidate.startswith('closure/'), 'Pin revised notes in closure/')
+                    candidate = local(child_dir, args.candidate)
+                    require(candidate.is_file() and candidate.stat().st_size, 'Missing revised notes')
+                    event['candidate'] = {'file': args.candidate, 'sha256': sha(candidate)}
+                    require(event['candidate']['sha256'] != prior.get('candidate', state['receipt']['summary'])['sha256'],
+                            'Return a changed note candidate')
+                prior = None
             if prior:
                 require(all(prior.get(k) == v for k, v in event.items()), 'Conflicting event; preserve the prior decision')
             else:
-                save(local(log, f"{state['revision']}.{args.command}.json"), dict(event, recorded_at=now_text()))
+                save(local(log, f"{state['revision']}.{suffix}.json"), dict(event, recorded_at=now_text()))
         return snapshot(child_dir, child, log)
 
 
@@ -251,7 +299,8 @@ def main(argv=None):
             sub.add_argument('--decision', choices=('accepted', 'accepted_partial', 'returned'), required=True)
             sub.add_argument('--disposition', help='Required disposition of remaining work for accepted_partial')
         else:
-            sub.add_argument('--decision', choices=('approved', 'skipped'), required=True)
+            sub.add_argument('--decision', choices=('approved', 'skipped', 'returned'), required=True)
+            sub.add_argument('--candidate', help='Revised task-relative note file after a return')
     args = parser.parse_args(argv)
     try:
         result = run(args.task_root, args)

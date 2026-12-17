@@ -7,6 +7,9 @@ import sys
 import tempfile
 import unittest
 
+import test_task_metadata
+import task_metadata
+
 
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 
@@ -18,7 +21,7 @@ class TaskLoopTests(unittest.TestCase):
         root = Path(temporary.name)
         scripts = root / 'scripts'
         scripts.mkdir()
-        for name in ('task_loop.py', 'resolve_environment.py'):
+        for name in ('task_loop.py', 'resolve_environment.py', 'task_metadata.py', 'task_phases.py'):
             shutil.copyfile(SCRIPTS / name, scripts / name)
         self.cli = [sys.executable, str(scripts / 'task_loop.py'), 'TEST-LOOP']
         self.directory = root / '.local/tasks/TEST-LOOP'
@@ -97,3 +100,46 @@ class TaskLoopTests(unittest.TestCase):
         self.assertEqual(self.call('next')['decision'], 'budget_exhausted')
         self.contract.write_text('Changed approval basis', encoding='utf-8')
         self.assertEqual(self.call('next')['decision'], 'review_contract')
+
+    def test_card_status_title_reconciliation_and_renewal(self):
+        fixture = test_task_metadata.TaskMetadataTests()
+        fixture.root = self.directory.parent
+        card = fixture.metadata()
+        task_id = card['task_id']
+        self.directory = fixture.write_structured(card)
+        self.contract = self.directory / 'contract.md'
+        self.cli[-1] = task_id
+        self.init()
+        task_metadata.check_title(fixture.root, task_id, task_metadata.title_for(card), '2026-12-03T10:00:00+08:00')
+        self.assertEqual(self.call('status')['decision'], 'ready')
+        task_metadata.set_status(fixture.root, task_id, '已暂停')
+        self.assertEqual(self.call('next')['decision'], 'card_blocked')
+        task_metadata.set_status(fixture.root, task_id, '执行中')
+        attempt = self.claim('prepare')
+        with self.assertRaisesRegex(ValueError, 'active'):
+            task_metadata.set_status(fixture.root, task_id, '已交付待验收')
+        self.record(attempt, 'failed', 'failed.txt')
+        with self.contract.open('a', encoding='utf-8') as stream:
+            stream.write('new scope')
+        self.assertEqual(self.call('next')['decision'], 'review_contract')
+        spec = json.loads((self.directory / 'plan.json').read_text(encoding='utf-8'))
+        spec.update(contract_revision=2, approval='updated authority')
+        path = self.write('renew.json', json.dumps(spec))
+        self.assertEqual(self.call('renew', str(path), '--evidence', 'failed.txt')['decision'], 'ready')
+        state = self.call('status')['state']
+        self.assertEqual((state['attempts_used'], state['failures']), (1, {'prepare': 1}))
+
+    def test_no_progress_requires_explicit_new_approach(self):
+        self.init()
+        for index in range(2):
+            self.record(self.claim('prepare'), 'failed', f'failure-{index}.txt')
+        self.assertEqual(self.call('resume')['decision'], 'no_progress')
+        replacement = dict(plan_revision=2, steps=self.steps())
+        path = self.write('new.json', json.dumps(replacement))
+        args = ('replan', str(path), '--evidence', 'failure-1.txt', '--switch-reason', 'alternate input')
+        self.call(*args, error=True)
+        replacement['steps'][0].update(action='obtain a different input', failure_key='input')
+        self.write('new.json', json.dumps(replacement))
+        self.assertEqual(self.call(*args)['decision'], 'ready')
+        state = self.call('status')['state']
+        self.assertEqual((state['no_progress'], state['attempts_used'], state['failures']), (0, 2, {'prepare': 2}))

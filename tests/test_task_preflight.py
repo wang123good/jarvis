@@ -1,4 +1,4 @@
-import json,shutil,subprocess,sys,tempfile,unittest
+import json,re,shutil,subprocess,sys,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 SCRIPTS=Path(__file__).resolve().parents[1]/'scripts'
@@ -15,7 +15,10 @@ class TaskPreflightTests(unittest.TestCase):
             target=self.root/name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(actual/name,target)
     def test_current_policy_passes_without_mutation(self):
         before={p.relative_to(self.root):p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
-        self.assertTrue(task_preflight.check_governance(self.root)['ok'])
+        result = task_preflight.check_governance(self.root)
+        self.assertTrue(result['ok'])
+        self.assertEqual(result['orchestration_policy'],
+                         {'completion': 'A3', 'plan_approval': 'B2', 'simple_task': 'C2'})
         after={p.relative_to(self.root):p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
         self.assertEqual(before,after)
     def test_missing_helper_and_stale_policy_fail_before_allocation(self):
@@ -45,6 +48,31 @@ class TaskPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Proposed chat title'):
             task_preflight.check_new_task(tasks,m['task_id'],'测试任务【执行中】')
         self.assertTrue(task_preflight.check_new_task(tasks,m['task_id'],task_metadata.title_for(m))['ok'])
+    def test_orchestration_rule_identifiers_are_unique(self):
+        identifiers = {}
+        for path in (SCRIPTS.parent / 'docs/rules').glob('*.md'):
+            for rule in re.findall(r'^- \*\*(E\d+)\*\*', path.read_text(encoding='utf-8'), re.M):
+                self.assertNotIn(rule, identifiers, f'{rule} duplicated in {path.name}')
+                identifiers[rule] = path.name
+        self.assertEqual(identifiers['E09'], 'session.md')
+        self.assertEqual(identifiers['E10'], 'session.md')
+        self.assertEqual(identifiers['E13'], 'session.md')
+        self.assertEqual(identifiers['E14'], 'intent.md')
+        self.assertEqual(identifiers['E15'], 'loop.md')
+
+    def test_orchestration_policy_drift_blocks(self):
+        config = self.root / 'config/defaults.json'
+        defaults = json.loads(config.read_text(encoding='utf-8'))
+        lifecycle = defaults['task_lifecycle']
+        self.assertEqual(lifecycle['task_metadata']['date_fields'], list(task_metadata.DATE_FIELDS))
+        for key in lifecycle['orchestration_policy']:
+            with self.subTest(key=key):
+                changed = json.loads(json.dumps(defaults))
+                changed['task_lifecycle']['orchestration_policy'][key] = 'unknown'
+                config.write_text(json.dumps(changed), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'A3 / B2 / C2'):
+                    task_preflight.check_governance(self.root)
+
     def test_defaults_drift_blocks(self):
         config=self.root/'config/defaults.json';d=json.loads(config.read_text(encoding='utf-8'))
         d['task_lifecycle']['session_binding']['title']='任务名称【当前状态】';config.write_text(json.dumps(d),encoding='utf-8')
