@@ -43,5 +43,5 @@
 | profile | 画像维护，`docs/rules/profile.md`、`docs/user-profile.md` |
 | persona | 开关启用后的首次装载与表达适配，`docs/rules/persona.md`、`docs/persona.md` |
 
-- **E09 任务编号前置检查** 新实质任务在建卡前先运行 `python -X utf8 scripts/task_preflight.py`，再加载 `new` 路由，由 `scripts/task_metadata.py allocate` 分配 `T-YYMM-NNN`、`S-YYMM-NNN` 或 `L-YYMM-NNN`。脚本缺失或规则不一致时停止建卡/创建聊天，不手编编号。专属聊天标题为 `【<task_id>】<任务名称>【<当前状态>】`，创建和接收前用 `--task-id` 和 `--proposed-title` 检查。旧卡保留编号及验收证据。
+- **E09 任务编号前置检查** 新实质任务在建卡前先运行 `python -X utf8 scripts/task_preflight.py`，再加载 `new` 路由，由 `scripts/task_metadata.py allocate` 分配 `T-YYMM-NNN`、`S-YYYY-NNN` 或 `L-YYYY-NNN`。脚本缺失或规则不一致时停止建卡/创建聊天，不手编编号。专属聊天标题为 `【<task_id>】<任务名称>【<当前状态>】`，创建和接收前用 `--task-id` 和 `--proposed-title` 检查。旧卡保留编号及验收证据。
 - **E13 两层长期任务** 只有用户在主对话明确发起长期研究（S）或长期学习（L）才走 [长期任务规程](docs/long-tasks.md)，先读全文再执行。S/L 必须绑定独立专属聊天；其下具体长时闭环 T 子任务须由用户明确发起或批准并另开独立聊天。子任务回执送达和人工验收在绑定的 S/L 聊天核对、记录，验收后的总结供该聊天续作。创建和跨聊天发送分别核对用户授权，不以规则或另一聊天的请求代替人的授权。

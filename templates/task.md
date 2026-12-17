@@ -41,7 +41,7 @@
 
 - 状态：待澄清 / 待复核 / 执行中 / 待用户决策 / 已暂停 / 已交付待验收 / 已交付待笔记复核 / 已交付无需验收 / 已验收 / 已取消 / 失败/停止（选择一项；结构化块与此行由同一卡片维护）
 - task_id / contract_revision：新任务使用 `T-YYMM-NNN`，由 `scripts/task_metadata.py allocate --month <YYMM>` 原子预留；旧 `JV-*` 保留原编号。contract_revision 从 1 递增，修订保留快照或精确差异及授权依据。
-- S/L 使用 `S-YYMM-NNN` / `L-YYMM-NNN`，结构化块加 `task_type`（`research`/`learning`）、`type_source`（用户发起引用）。T 子任务加 `parent_task_id`、`phase_id`、`parent_thread_id`、`dispatch_ref`。普通 T 不填这些字段。参见 `docs/long-tasks.md`。
+- 新 S/L 使用 `S-YYYY-NNN` / `L-YYYY-NNN`，结构化块加 `task_type`（`research`/`learning`）、`type_source`（用户发起引用）。T 子任务加 `parent_task_id`、`phase_id`、`parent_thread_id`、`dispatch_ref`。普通 T 不填这些字段。参见 `docs/long-tasks.md`。
 - 任务类别：与结构化块 `category` 一致，按实际工作领域填写，不凭文件名或聊天标题推断。
 - 时间字段：`created_at` 使用 Asia/Shanghai 带时区 ISO 时间；`completed_at` 只在实际完成时填写，否则保持 `null`，不以文件修改时间补齐。
 - 结构化权威：`contract.md` 仍是当前状态单一权威，其中 `task-metadata` JSON 块是机器可读部分；状态变化先用 `scripts/task_metadata.py set-status <task_id> <状态>` 更新卡片，再同步已绑定 thread。

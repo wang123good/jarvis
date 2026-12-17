@@ -5,7 +5,7 @@
 ## 发起与派发
 
 1. Andy 在主对话明确说“启动长期研究任务：…，另开专属会话”或“启动长期学习任务：…，另开专属会话”。不能从“研究/学习”、耗时或聊天内容推断类型。表达未授权开聊天则只准备契约，在需要独立会话处停下。失败不以主对话冒充专属会话。
-2. 运行预检及 `task_metadata.py allocate --type research|learning --type-source <用户发起引用>`（竖线表示二选一）。按 `templates/task.md` 写卡，记录相同的 `task_type` 和 `type_source`、来源对话及项目 ID。按 `templates/long-task/phase-plan.json` 管阶段、依赖、验收和父预算。S/L 与 T 仍按首次建卡北京时间月份编号，各自流水。
+2. 运行预检及 `task_metadata.py allocate --type research|learning --type-source <用户发起引用>`（竖线表示二选一）。按 `templates/task.md` 写卡，记录相同的 `task_type` 和 `type_source`、来源对话及项目 ID。按 `templates/long-task/phase-plan.json` 管阶段、依赖、验收和父预算。新 S/L 按首次建卡的北京时间年份独立排号，例如 `S-2026-001`、`L-2026-001`；T 仍按月，例如 `T-2612-001`。旧 S/L 保留原按月编号，仍可回读、绑定和续作，不占用新年度流水。
 3. 建卡后用 `task_preflight.py --task-id <id> --proposed-title <完整标题>`。仅在人明确授权后调用正式宿主开聊天；读回真实项目、聊天 ID 及标题，再通过 `task_metadata.py bind-thread <id> --thread-id <id> --project-id <id> --observed-title <标题>` 写卡并回读。该工具只登记已观测事实，不代替宿主读回。接收方核对预检和当前聊天身份再执行；结果不明先查，不重复建。标题为 `【<task_id>】<任务名称>【<当前状态>】`。
 4. 父会话不得把普通讨论自动立为子任务。Andy 批准具体执行、开独立会话后才派发 T；如需主动回执，同时请他明确授权将本 T 回执发送到该绑定 S/L 聊天。父记录登记阶段及 T 编号、预留额度、输入基线与交付物；子卡加 `parent_task_id`、`phase_id`、`parent_thread_id`、`dispatch_ref` 和来源对话及项目 ID。挂起保留界面失败及回执不明的记录。首版由管家检查同一父任务最多一个执行中的 T；这不是全局锁。T 使用现有直接执行或长路径运行器，不自动创建第三层。T 的运行器契约哈希冻结，先处理在途执行再变更任务卡。
 

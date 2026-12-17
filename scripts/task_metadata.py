@@ -12,7 +12,10 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 TASK_ROOT = ROOT / '.local/tasks'
 SHANGHAI = timezone(timedelta(hours=8))
-TASK_ID_PATTERN = re.compile(r'^[TSL]-\d{2}(?:0[1-9]|1[0-2])-\d{3,}$')
+MONTH_PERIOD = r'[0-9]{2}(?:0[1-9]|1[0-2])'
+YEAR_PERIOD = r'(?!0000)[0-9]{4}'
+# The four-digit S/L period also accepts existing monthly IDs without rewriting them.
+TASK_ID_PATTERN = re.compile(rf'^(?:T-{MONTH_PERIOD}|[SL]-{YEAR_PERIOD})-[0-9]{{3,}}$')
 TASK_PREFIXES = {'execution': 'T', 'research': 'S', 'learning': 'L'}
 TASK_DIRECTORY_PATTERN = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,79}$')
 METADATA_PATTERN = re.compile(
@@ -92,15 +95,28 @@ def current_month(value=None):
     return (value or datetime.now(SHANGHAI)).strftime('%y%m')
 
 
-def allocate_task_id(task_root=TASK_ROOT, month=None, task_type='execution', type_source=None):
+def current_year(value=None):
+    current = value.astimezone(SHANGHAI) if value is not None else datetime.now(SHANGHAI)
+    return f'{current.year:04d}'
+
+
+def allocate_task_id(task_root=TASK_ROOT, month=None, task_type='execution', type_source=None, *, year=None):
     """Atomically reserve the next ID by creating its task directory."""
     require(task_type in TASK_PREFIXES, 'Unknown task type')
-    if task_type != 'execution':
+    if task_type == 'execution':
+        require(year is None, '--year is only for S/L tasks')
+        period_field = 'month'
+        period = month_text(current_month() if month is None else month)
+    else:
+        require(month is None, 'S/L tasks use --year, not --month')
         require(isinstance(type_source, str) and type_source.strip(),
                 'S/L allocation requires the explicit user initiation reference')
+        period_field = 'year'
+        period = current_year() if year is None else year
+        require(isinstance(period, str) and re.fullmatch(YEAR_PERIOD, period), 'Year must use YYYY')
     root = Path(task_root).resolve()
     root.mkdir(parents=True, exist_ok=True)
-    prefix = f'{TASK_PREFIXES[task_type]}-{month_text(month or current_month())}-'
+    prefix = f'{TASK_PREFIXES[task_type]}-{period}-'
     highest = 0
     for child in root.iterdir():
         if not child.is_dir():
@@ -121,7 +137,7 @@ def allocate_task_id(task_root=TASK_ROOT, month=None, task_type='execution', typ
             with (directory / 'type-source.json').open('x', encoding='utf-8') as stream:
                 json.dump({'task_id': task_id, 'task_type': task_type, 'type_source': type_source}, stream,
                           ensure_ascii=False)
-        return {'task_id': task_id, 'directory': str(directory), 'month': prefix[2:6], 'task_type': task_type}
+        return {'task_id': task_id, 'directory': str(directory), period_field: period, 'task_type': task_type}
 
 
 def task_type_for(task_id):
@@ -606,7 +622,8 @@ def main(argv=None):
                         help='Override the task directory for tests or controlled inspection')
     commands = parser.add_subparsers(dest='command', required=True)
     allocate = commands.add_parser('allocate')
-    allocate.add_argument('--month', help='YYMM; defaults to the current Asia/Shanghai month')
+    allocate.add_argument('--month', help='T only: YYMM; defaults to the current Asia/Shanghai month')
+    allocate.add_argument('--year', help='S/L only: YYYY; defaults to the current Asia/Shanghai year')
     allocate.add_argument('--type', choices=TASK_PREFIXES, default='execution')
     allocate.add_argument('--type-source', help='Reference to the explicit user initiation for S/L')
     show = commands.add_parser('show')
@@ -646,7 +663,7 @@ def main(argv=None):
             governance = check_governance(ROOT)
             require(args.type == 'execution' or governance['long_task_allocation_enabled'],
                     'New S/L allocation is disabled; existing cards remain readable')
-            result = allocate_task_id(args.task_root, args.month, args.type, args.type_source)
+            result = allocate_task_id(args.task_root, args.month, args.type, args.type_source, year=args.year)
         elif args.command == 'show':
             directory = _task_directory(args.task_root, args.task_id)
             result = load_card(directory, args.task_id)

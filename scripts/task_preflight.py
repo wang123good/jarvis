@@ -15,7 +15,7 @@ def check_governance(root=ROOT):
     config = json.loads((root / 'config/defaults.json').read_text(encoding='utf-8'))
     lifecycle = config.get('task_lifecycle', {})
     metadata = lifecycle.get('task_metadata', {})
-    formats = {'execution': 'T-YYMM-NNN', 'research': 'S-YYMM-NNN', 'learning': 'L-YYMM-NNN'}
+    formats = {'execution': 'T-YYMM-NNN', 'research': 'S-YYYY-NNN', 'learning': 'L-YYYY-NNN'}
     if (metadata.get('task_id_format') != 'T-YYMM-NNN'
             or metadata.get('task_id_formats') != formats
             or type(metadata.get('long_task_allocation_enabled')) is not bool

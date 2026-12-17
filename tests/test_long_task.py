@@ -2,9 +2,11 @@ import io
 import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
+from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import test_task_metadata
 import long_task
@@ -20,9 +22,17 @@ class LongTaskTests(unittest.TestCase):
         self.fixture = test_task_metadata.TaskMetadataTests()
         self.fixture.root = self.root
 
-    def parent(self, kind):
-        parent = metadata.allocate_task_id(self.root, '2612', kind, 'user-start')
-        card = self.fixture.metadata(parent['task_id'], task_thread_id=None)
+    def parent(self, kind, legacy_id=None):
+        if legacy_id:
+            directory = self.root / legacy_id
+            directory.mkdir()
+            (directory / 'type-source.json').write_text(json.dumps({
+                'task_id': legacy_id, 'task_type': kind, 'type_source': 'user-start',
+            }), encoding='utf-8')
+            task_id = legacy_id
+        else:
+            task_id = metadata.allocate_task_id(self.root, task_type=kind, type_source='user-start', year='2026')['task_id']
+        card = self.fixture.metadata(task_id, task_thread_id=None)
         card.update(task_type=kind, type_source='user-start')
         self.fixture.write_structured(card)
         title = metadata.title_for(card)
@@ -135,17 +145,24 @@ class LongTaskTests(unittest.TestCase):
 
     def test_type_source_and_concurrent_independent_sequences(self):
         with self.assertRaisesRegex(ValueError, 'explicit user'):
-            metadata.allocate_task_id(self.root, '2612', 'learning')
+            metadata.allocate_task_id(self.root, task_type='learning', year='2026')
+        with self.assertRaisesRegex(ValueError, 'not --month'):
+            metadata.allocate_task_id(self.root, '2612', 'research', 'user-start')
+        with self.assertRaisesRegex(ValueError, 'only for S/L'):
+            metadata.allocate_task_id(self.root, year='2026')
         kinds = ['execution', 'research', 'learning'] * 6
+        def allocate(kind):
+            period = {'month': '2612'} if kind == 'execution' else {'year': '2026'}
+            return metadata.allocate_task_id(self.root, task_type=kind, type_source='user-start', **period)['task_id']
         with ThreadPoolExecutor(max_workers=8) as pool:
-            ids = list(pool.map(lambda kind: metadata.allocate_task_id(self.root, '2612', kind, 'user-start')['task_id'], kinds))
+            ids = list(pool.map(allocate, kinds))
         self.assertEqual(len(set(ids)), len(kinds))
-        for prefix in 'TSL':
-            self.assertEqual(sorted(x for x in ids if x.startswith(prefix)), [f'{prefix}-2612-{i:03d}' for i in range(1, 7)])
-        self.assertEqual(metadata.allocate_task_id(self.root, '2701', 'research', 'user-start')['task_id'], 'S-2701-001')
-        (self.root / 'L-2612-999').mkdir()
-        self.assertEqual(metadata.allocate_task_id(self.root, '2612', 'learning', 'user-start')['task_id'], 'L-2612-1000')
-        card = self.fixture.metadata('S-2612-002')
+        for prefix, period in (('T', '2612'), ('S', '2026'), ('L', '2026')):
+            self.assertEqual(sorted(x for x in ids if x.startswith(prefix)), [f'{prefix}-{period}-{i:03d}' for i in range(1, 7)])
+        self.assertEqual(metadata.allocate_task_id(self.root, task_type='research', type_source='user-start', year='2027')['task_id'], 'S-2027-001')
+        (self.root / 'L-2026-999').mkdir()
+        self.assertEqual(allocate('learning'), 'L-2026-1000')
+        card = self.fixture.metadata('S-2026-002')
         card.update(task_type='research', type_source='wrong-ref')
         self.fixture.write_structured(card)
         with self.assertRaisesRegex(ValueError, 'allocation record'):
@@ -153,3 +170,18 @@ class LongTaskTests(unittest.TestCase):
         card['task_type'] = 'learning'
         with self.assertRaisesRegex(ValueError, 'prefix'):
             metadata.validate_metadata(card)
+
+    def test_calendar_boundary_and_monthly_parent_compatibility(self):
+        utc = timezone.utc
+        for instant, year, expected in (
+            (datetime(2026, 11, 30, 16, tzinfo=utc), '2026', 'S-2026-001'),
+            (datetime(2026, 12, 31, 15, 59, tzinfo=utc), '2026', 'S-2026-002'),
+            (datetime(2026, 12, 31, 16, tzinfo=utc), '2027', 'S-2027-001'),
+        ):
+            with patch.object(metadata, 'current_year', return_value=metadata.current_year(instant)):
+                result = metadata.allocate_task_id(self.root, task_type='research', type_source='user-start')
+            self.assertEqual((result['year'], result['task_id']), (year, expected))
+        parent = self.parent('research', legacy_id='S-2612-999')
+        child, folder = self.child(parent)
+        result = self.submit(child, self.receipt(parent, child, folder))
+        self.assertEqual(self.event(child, 'receive', result['sha256'])['delivery'], 'received')

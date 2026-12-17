@@ -2,7 +2,7 @@
   "revision": 1,
   "contract_revision": 1,
   "plan_revision": 1,
-  "parent_task_id": "S-YYMM-NNN",
+  "parent_task_id": "S-YYYY-NNN",
   "parent_thread_id": "<parent-thread-id>",
   "child_task_id": "T-YYMM-NNN",
   "child_thread_id": "<child-thread-id>",
