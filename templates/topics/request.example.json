@@ -1,0 +1,33 @@
+{
+  "project": "jarvis",
+  "task_id": "FILL-TASK-ID",
+  "vault_fingerprint": "FILL-VAULT-FINGERPRINT",
+  "operation": "preview",
+  "date": "2026-12-17",
+  "targets": [],
+  "initialize": [],
+  "sources": [
+    {
+      "id": "summary-1",
+      "kind": "task_summary",
+      "root": "vault",
+      "scope": "project",
+      "path": "02 工作记录/任务总结/JARVIS/已圈选总结.md",
+      "sha256": "FILL-SOURCE-SHA256",
+      "locator": "核对结果",
+      "origin_ref": "FILL-TASK-OR-MESSAGE-REFERENCE"
+    }
+  ],
+  "candidates": [
+    {
+      "action": "new",
+      "target": "03 wiki/主题/agent-memory/验证实际选库.md",
+      "topic_ids": ["agent-memory"],
+      "reason": "跨任务可复用的知识检索验收规则",
+      "title": "验证实际选库",
+      "claim": "用定向检索命中并核对原文验证知识库绑定。",
+      "conditions": "仅针对主动知识库的接入验收。",
+      "evidence": [{"source": "summary-1", "quote": "FILL-EXACT-EXCERPT"}]
+    }
+  ]
+}
