@@ -72,7 +72,7 @@ def run_checks(out, run_id, connector_vault=None, environment_only=False):
                   'templates/topics/request.example.json', 'templates/topics/moc.md', 'templates/topics/card.md']
     resources += ['scripts/task_closure.py', 'templates/task-closure-review.md',
                   'templates/task-closure-manifest.json']
-    resources += ['scripts/long_task.py', 'scripts/task_metadata.py', 'scripts/task_preflight.py',
+    resources += ['scripts/long_task.py', 'scripts/task_metadata.py', 'scripts/task_preflight.py', 'scripts/task_phases.py',
                   'docs/long-tasks.md', 'templates/long-task/receipt.json', 'templates/long-task/phase-plan.json']
     resources += [
         'templates/brain/README.md',

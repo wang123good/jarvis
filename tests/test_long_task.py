@@ -2,7 +2,7 @@ import io
 import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import tempfile
 from threading import Event
@@ -13,6 +13,7 @@ import test_task_metadata
 import long_task
 import task_metadata as metadata
 import task_preflight
+import task_loop
 
 
 class LongTaskTests(unittest.TestCase):
@@ -49,6 +50,10 @@ class LongTaskTests(unittest.TestCase):
         card['thread']['source_thread_id'] = 'parent-chat'
         card.update(parent_task_id=parent, parent_thread_id='parent-chat', phase_id='P01', dispatch_ref='user-dispatch')
         directory = self.fixture.write_structured(card)
+        plan = {'schema_version': 1, 'parent_task_id': parent, 'contract_revision': 1, 'plan_revision': 1,
+                'phases': [{'phase_id': 'P01', 'state': 'active', 'depends_on': [], 'children': [child],
+                            'budget': {'limits': {}, 'used': {}, 'reserved': {}}}]}
+        (self.root / parent / 'phase-plan.json').write_text(json.dumps(plan), encoding='utf-8')
         title = metadata.title_for(card)
         with self.assertRaisesRegex(ValueError, 'distinct'):
             metadata.bind_thread(self.root, child, 'parent-chat', 'project-01', title)
@@ -111,6 +116,117 @@ class LongTaskTests(unittest.TestCase):
         self.assertEqual((scope['top_level_count'], scope['child_count']), (0, 1))
         self.assertEqual(scope['tasks'][0]['status'], '已验收')
 
+    def test_child_phase_dependency_reservation_and_parent_close(self):
+        parent = self.parent('research')
+        child, folder = self.child(parent)
+        path = self.root / parent / 'phase-plan.json'
+        plan = json.loads(path.read_text(encoding='utf-8'))
+        phase = plan['phases'][0]
+        phase['phase_id'] = 'P99'
+        path.write_text(json.dumps(plan), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'phase mismatch'):
+            task_preflight.check_new_task(self.root, child)
+        phase.update(phase_id='P01', depends_on=['P00'])
+        plan['phases'].insert(0, dict(phase, phase_id='P00', children=[], depends_on=[]))
+        path.write_text(json.dumps(plan), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'unmet'):
+            metadata.set_status(self.root, child, '执行中')
+        plan['phases'][0]['state'] = 'accepted'
+        phase['budget'] = dict(limits={'steps': 4}, used={'steps': 1}, reserved={child: {'steps': 4}})
+        path.write_text(json.dumps(plan), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'budget exceeded'):
+            metadata.set_status(self.root, child, '执行中')
+        phase['budget']['reserved'][child]['steps'] = 3
+        path.write_text(json.dumps(plan), encoding='utf-8')
+        metadata.set_status(self.root, child, '执行中')
+        card = metadata.load_structured_metadata(folder / 'contract.md')
+        with self.assertRaisesRegex(ValueError, 'reserved child steps'):
+            task_loop.check_card(card, folder, dict(contract_revision=1, plan_revision=1,
+                                                  approval='user-revision-1', max_attempts=4))
+        with self.assertRaisesRegex(ValueError, 'Unfinished child'):
+            metadata.set_status(self.root, parent, '已取消')
+        with self.assertRaisesRegex(ValueError, 'settlement'):
+            metadata.set_status(self.root, child, '已取消')
+        metadata.set_status(self.root, child, '已取消', usage={'steps': 2})
+        phase.update(state='cancelled', decision_ref='stop')
+        path.write_text(json.dumps(plan), encoding='utf-8')
+        metadata.set_status(self.root, parent, '已取消')
+
+    def test_linked_renewal_and_parent_rechecks_receipt(self):
+        parent = self.parent('research')
+        child, folder = self.child(parent)
+        metadata.set_status(self.root, child, '执行中')
+        step = dict(id='prepare', action='draft', verify='read', failure_key='draft', depends_on=[], acceptance=['result'])
+        plan = dict(steps=[step], approval='user-revision-1', contract_revision=1, plan_revision=1,
+                    expires_at=(datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(),
+                    max_attempts=3, max_additional_retries=1, acceptance={'result': 'written'})
+        path = folder / 'plan.json'
+        path.write_text(json.dumps(plan), encoding='utf-8')
+        state = task_loop.initial_state(folder, path)
+        self.assertEqual(task_loop.next_decision(state, folder)['decision'], 'ready')
+        (folder / 'approval.txt').write_text('approved', encoding='utf-8')
+        from argparse import Namespace
+        args = Namespace(plan=path, evidence='approval.txt', switch_reason=None)
+        with self.assertRaisesRegex(ValueError, 'Linked'):
+            task_loop.revise(state, folder, args)
+        plan.update(plan_revision=2, approval='user-plan-2')
+        step['action'] = 'revised draft'
+        path.write_text(json.dumps(plan), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'approved child'):
+            task_loop.renew(state, folder, args)
+        metadata.record_approved_revisions(self.root, child, 1, 2, 'user-plan-2')
+        self.assertEqual(task_loop.next_decision(state, folder)['decision'], 'review_contract')
+        task_loop.renew(state, folder, args)
+        self.assertEqual(task_loop.next_decision(state, folder)['decision'], 'ready')
+        metadata.set_status(self.root, child, '已交付待验收')
+        receipt = self.receipt(parent, child, folder, plan_revision=2, revision_approval_ref='user-plan-2')
+        digest = self.submit(child, receipt)['sha256']
+        self.event(child, 'receive', digest)
+        self.event(child, 'decide', digest, '--decision', 'accepted')
+        self.event(child, 'notes', digest, '--decision', 'skipped')
+        metadata.set_status(self.root, child, '已验收')
+        phase_path = self.root / parent / 'phase-plan.json'
+        phases = json.loads(phase_path.read_text(encoding='utf-8'))
+        phases['phases'][0]['state'] = 'accepted'
+        phase_path.write_text(json.dumps(phases), encoding='utf-8')
+        metadata.set_status(self.root, parent, '已交付待验收')
+        (folder / 'closure/task-summary-r1.md').write_text('altered', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            metadata.set_status(self.root, parent, '已验收')
+
+    def test_parallel_children_blocked(self):
+        parent = self.parent('learning')
+        child, folder = self.child(parent)
+        metadata.set_status(self.root, child, '执行中')
+        sibling = metadata.allocate_task_id(self.root, '2612')['task_id']
+        card = metadata.load_structured_metadata(folder / 'contract.md')
+        card.update(task_id=sibling, status='待复核')
+        card['thread']['task_thread_id'] = 'sibling-chat'
+        card['thread']['title_sync'].update(status='pending', expected_title=metadata.title_for(card))
+        self.fixture.write_structured(card)
+        path = self.root / parent / 'phase-plan.json'
+        plan = json.loads(path.read_text(encoding='utf-8'))
+        plan['phases'][0]['children'].append(sibling)
+        path.write_text(json.dumps(plan), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'running'):
+            metadata.set_status(self.root, sibling, '执行中')
+
+    def test_notes_revision_keeps_business_decision_and_reopen_blocks_old_receipt(self):
+        parent = self.parent('research')
+        child, folder = self.child(parent)
+        digest = self.submit(child, self.receipt(parent, child, folder))['sha256']
+        self.event(child, 'receive', digest)
+        self.event(child, 'decide', digest, '--decision', 'accepted')
+        self.event(child, 'notes', digest, '--decision', 'returned')
+        metadata.set_status(self.root, child, '笔记待修改')
+        (folder / 'closure/new.md').write_text('revision', encoding='utf-8')
+        self.invoke(child, 'notes', '--thread-id', 'parent-chat', '--receipt-sha256', digest,
+                    '--ref', 'fresh decision', '--candidate', 'closure/new.md', '--decision', 'approved')
+        metadata.set_status(self.root, child, '已验收')
+        metadata.set_status(self.root, child, '待复核', reopen_ref='user reopen')
+        with self.assertRaisesRegex(ValueError, 'approve'):
+            metadata.set_status(self.root, child, '执行中')
+
     def test_learning_pull_return_and_revision(self):
         parent = self.parent('learning')
         child, folder = self.child(parent)
@@ -137,8 +253,10 @@ class LongTaskTests(unittest.TestCase):
         self.event(child, 'receive', digest)
         result = self.event(child, 'decide', digest, '--decision', 'accepted_partial', exit_code=2)
         self.assertIn('disposition', result['error'])
-        result = self.event(child, 'decide', digest, '--decision', 'accepted_partial', '--disposition', 'parent P02')
-        self.assertEqual(result['events']['decide']['disposition'], 'parent P02')
+        self.event(child, 'decide', digest, '--decision', 'accepted_partial', '--disposition', 'defer', exit_code=2)
+        scope = dict(accepted='draft', remaining='one check', owner='parent', destination='P02', blocking=True)
+        result = self.event(child, 'decide', digest, '--decision', 'accepted_partial', '--disposition', json.dumps(scope))
+        self.assertEqual(result['events']['decide']['disposition'], scope)
         self.event(child, 'notes', digest, '--decision', 'skipped')
         metadata.set_status(self.root, child, '已验收')
         path = folder / 'receipts/1.decide.json'

@@ -1,13 +1,15 @@
 """Allocate task IDs and validate structured task metadata stored in contract.md."""
 import argparse
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
 from functools import wraps
+import hashlib
 import json
 import os
 from pathlib import Path, PureWindowsPath
 import re
+import sqlite3
 from uuid import uuid4
 
 
@@ -32,6 +34,7 @@ STATUSES = (
     '已暂停',
     '已交付待验收',
     '已交付待笔记复核',
+    '笔记待修改',
     '已交付无需验收',
     '已验收',
     '已取消',
@@ -58,6 +61,11 @@ DESIGN_STATES = {
 }
 TITLE_SYNC_STATES = {'pending', 'synced', 'failed', 'unavailable', 'not_applicable'}
 REVISION_FIELDS = ('contract_revision', 'plan_revision')
+COMPLETED = {'已验收', '已交付无需验收'}
+CLOSED = COMPLETED | {'已取消'}
+DATE_FIELDS = ('created', 'delivered', 'accepted', 'closed', 'completed', 'applicable')
+REVIEWED = {'已交付待笔记复核', '笔记待修改', '已验收', '已交付无需验收'}
+DELIVERED = '已交付待验收'
 
 
 def require(condition, message):
@@ -211,6 +219,13 @@ def validate_metadata(metadata, expected_task_id=None):
     parse_datetime(metadata['created_at'], 'created_at')
     if metadata['completed_at'] is not None:
         parse_datetime(metadata['completed_at'], 'completed_at')
+    for field in ('delivered_at', 'accepted_at', 'closed_at'):
+        if metadata.get(field) is not None:
+            parse_datetime(metadata[field], field)
+    for field in ('delivery_revision', 'reopen_count'):
+        if field in metadata:
+            require(type(metadata[field]) is int and metadata[field] >= 0, f'Invalid {field}')
+    require(isinstance(metadata.get('status_history', []), list), 'Invalid status history')
     require(metadata['status'] in STATUSES, 'Invalid task status')
     conclusion = metadata['conclusion']
     require(isinstance(conclusion, dict) and set(conclusion) == {'state', 'text'},
@@ -281,6 +296,33 @@ def load_structured_metadata(path, expected_task_id=None):
     except ValueError as exc:
         raise ValueError(f'Invalid task-metadata JSON: {exc}') from exc
     return validate_metadata(metadata, expected_task_id)
+
+
+def contract_baseline(path):
+    path = Path(path)
+    require(path.resolve() == path.absolute(), 'Redirected task card')
+    text = path.read_text(encoding='utf-8')
+    match = METADATA_PATTERN.search(text)
+    if not match:
+        require('task-metadata' not in text, 'Malformed task metadata')
+        return text, None
+    require(not METADATA_PATTERN.search(text, match.end()), 'Ambiguous task metadata')
+    card = validate_metadata(json.loads(match.group('body')), path.parent.name)
+    fixed = {key: value for key, value in card.items() if key not in {
+        'status', 'completed_at', 'delivered_at', 'accepted_at', 'closed_at', 'status_history',
+        'conclusion', 'skill_decision', 'jarvis_design_decision', 'evidence', 'budget_usage', 'review_result',
+        'delivery_revision', '_metadata_kind', '_missing_fields', '_warnings'}}
+    fixed['thread'] = {key: value for key, value in card['thread'].items() if key != 'title_sync'}
+    body = text[:match.start()] + metadata_block(dict(sorted(fixed.items()))) + text[match.end():]
+    return _replace_status_line(body, '<runtime>'), card
+
+
+def baseline_pin(path):
+    baseline, card = contract_baseline(path)
+    if card:
+        baseline = json.dumps([baseline, card.get('delivery_revision', 0)], ensure_ascii=False)
+    return {'file': 'contract.md', 'mode': 'baseline-v1',
+            'sha256': hashlib.sha256(baseline.encode('utf-8')).hexdigest()}
 
 
 def _line(text, label):
@@ -383,6 +425,7 @@ def _replace_status_line(text, status):
 
 def write_metadata(contract, metadata):
     contract = Path(contract)
+    metadata = {key: value for key, value in metadata.items() if key not in ('_metadata_kind', '_missing_fields', '_warnings')}
     validate_metadata(metadata, contract.parent.name)
     original = contract.read_bytes()
     text = original.decode('utf-8')
@@ -486,6 +529,22 @@ def _set_status_fields(metadata, status):
     return expected
 
 
+def check_in_flight(directory):
+    database = directory / 'loop.sqlite3'
+    if not database.exists():
+        return 0
+    require(database.resolve() == database.absolute(), 'Redirected loop ledger')
+    try:
+        with closing(sqlite3.connect(database.absolute().as_uri() + '?mode=ro', uri=True)) as connection:
+            row = connection.execute('SELECT state FROM events ORDER BY seq DESC LIMIT 1').fetchone()
+            require(row, 'No loop state available')
+            state = json.loads(row[0])
+            require(state['active'] is None, 'Reconcile active attempt first')
+            return state['attempts_used']
+    except (sqlite3.Error, KeyError, TypeError) as exc:
+        raise ValueError('Cannot confirm loop activity') from exc
+
+
 @serialized_mutation
 def record_approved_revisions(task_root, task_id, contract_revision, plan_revision, approval_ref):
     directory = _task_directory(task_root, task_id)
@@ -499,6 +558,7 @@ def record_approved_revisions(task_root, task_id, contract_revision, plan_revisi
     result = {'ok': True, 'task_id': task_id, 'approved_revisions': approved}
     if approved == prior:
         return result
+    check_in_flight(directory)
     require(metadata['status'] not in {'已验收', '已取消', '已交付无需验收'},
             'Child is closed; explicitly reopen before recording a new approval')
     if prior is not None:
@@ -507,30 +567,91 @@ def record_approved_revisions(task_root, task_id, contract_revision, plan_revisi
                 'Advance each changed approved revision by one; never reuse or roll back an approval')
         require(approval_ref != prior['approval_ref'], 'New revisions need a new human approval reference')
     metadata['approved_revisions'] = approved
-    if metadata['status'] == '已交付待笔记复核':
+    if metadata['status'] in {'已交付待笔记复核', '笔记待修改'}:
         _set_status_fields(metadata, '已交付待验收')
+        metadata.pop('accepted_at', None)
+        metadata.pop('review_result', None)
         metadata['completed_at'] = None
     write_metadata(path, metadata)
     return result
 
 
 @serialized_mutation
-def set_status(task_root, task_id, status, completed_at=None, clear_completed_at=False):
+def set_status(task_root, task_id, status, completed_at=None, clear_completed_at=False, *,
+               reopen_ref=None, usage=None):
     require(status in STATUSES, 'Invalid task status')
     require(not (completed_at and clear_completed_at), 'Choose set or clear completion time')
     directory = _task_directory(task_root, task_id)
     metadata = load_card(directory, task_id)
     require(metadata['_metadata_kind'] == 'structured',
             'Legacy task cards are read-only; add structured metadata before changing status')
-    if metadata.get('parent_task_id') and status in {'已交付待笔记复核', '已验收', '已交付无需验收'}:
-        require(status != '已交付无需验收', 'Linked T children require human acceptance')
-        from long_task import require_parent_acceptance
-        require_parent_acceptance(task_root, task_id, status)
+    previous = metadata['status']
+    if status in CLOSED | REVIEWED | {DELIVERED}:
+        attempts = check_in_flight(directory)
+        if isinstance(usage, dict) and 'steps' in usage:
+            require(type(usage['steps']) is int and usage['steps'] >= attempts, 'Usage below ledger attempts')
+    child = bool(metadata.get('parent_task_id'))
+    parent = task_type_for(task_id) != 'execution'
+    stamp = now_text()
+    require(completed_at is None or status in COMPLETED, 'Completion requires final acceptance')
     if completed_at is not None:
         parse_datetime(completed_at, 'completed_at')
-        metadata['completed_at'] = completed_at
-    elif clear_completed_at:
+    require(not clear_completed_at or status not in CLOSED, 'Closed tasks need a completion time')
+    require(not reopen_ref or previous in CLOSED, 'Only closed tasks can be reopened')
+    if previous in CLOSED:
+        require(status == '待复核' and reopen_ref and reopen_ref.strip(), 'Reopen to 待复核 with --reopen-ref')
+        metadata['reopen_count'] = metadata.get('reopen_count', 0) + 1
+        if child:
+            metadata['reopened_approval'] = metadata.get('approved_revisions')
+        for field in ('accepted_at', 'closed_at', 'review_result'):
+            metadata.pop(field, None)
         metadata['completed_at'] = None
+    if status in REVIEWED:
+        require(previous in {DELIVERED, '已交付待笔记复核', '笔记待修改'}, 'Record delivery before acceptance')
+        require(metadata['conclusion']['state'] != 'pending', 'Record the delivery conclusion first')
+        if parent:
+            from task_phases import inspect_plan
+            inspect_plan(task_root, metadata, closing=True)
+        if child:
+            require(status != '已交付无需验收', 'Linked T children require human acceptance')
+            from long_task import require_parent_acceptance
+            review = require_parent_acceptance(task_root, task_id, status)
+        else:
+            from task_closure import review_card
+            review = review_card(directory, status)
+        metadata['review_result'] = review
+        if not metadata.get('accepted_at'):
+            metadata['accepted_at'] = completed_at or stamp
+    elif previous in REVIEWED - CLOSED and status not in {'已取消', '待复核'}:
+        raise ValueError('Return changed business scope to 待复核 first')
+    if previous in REVIEWED - CLOSED and status == '待复核':
+        metadata.pop('accepted_at', None)
+        metadata.pop('review_result', None)
+        metadata['reopen_count'] = metadata.get('reopen_count', 0) + 1
+        if child:
+            metadata['reopened_approval'] = metadata.get('approved_revisions')
+    if status == DELIVERED:
+        require(previous in {'执行中', DELIVERED}, 'Delivery requires an executing task')
+        if previous != DELIVERED:
+            metadata['delivery_revision'] = metadata.get('delivery_revision', 0) + 1
+            metadata['completed_at'] = None
+        if not metadata.get('delivered_at'):
+            metadata['delivered_at'] = stamp
+    if status in CLOSED:
+        metadata['closed_at'] = completed_at or stamp
+        metadata['completed_at'] = None if status == '已取消' else metadata['closed_at']
+    else:
+        metadata['completed_at'] = None
+    dates = [parse_datetime(metadata[field], field) for field in
+             ('created_at', 'delivered_at', 'accepted_at', 'closed_at') if metadata.get(field)]
+    require(dates == sorted(dates), 'Task timestamps must follow creation, delivery, acceptance and closure order')
+    require(usage is None or (child and status in CLOSED), 'Settle usage only on child closure')
+    if child or (parent and status not in REVIEWED):
+        from task_phases import check_transition
+        check_transition(task_root, metadata, status, usage)
+    history = metadata.setdefault('status_history', [])
+    history.append({'from': previous, 'to': status, 'at': stamp, 'reopen_ref': reopen_ref,
+                    'review': metadata.get('review_result')})
     expected = _set_status_fields(metadata, status)
     write_metadata(directory / 'contract.md', metadata)
     return {'ok': True, 'task_id': task_id, 'status': status,
@@ -601,20 +722,21 @@ def mark_thread_unavailable(task_root, task_id, reason, checked_at=None):
 
 
 def _date_value(metadata, field):
-    if field == 'created':
-        return metadata.get('created_at'), 'created_at'
+    completion = metadata.get('completed_at') if metadata.get('status') in COMPLETED else None
+    if field == 'applicable':
+        field = 'completed' if completion else 'created'
     if field == 'completed':
-        return metadata.get('completed_at'), 'completed_at'
-    if metadata.get('completed_at'):
-        return metadata['completed_at'], 'completed_at'
-    return metadata.get('created_at'), 'created_at'
+        return completion, 'completed_at'
+    key = f'{field}_at'
+    return metadata.get(key), key
 
 
 def _as_date(value):
     if not value:
         return None
     try:
-        return datetime.fromisoformat(value.replace('Z', '+00:00')).date()
+        parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        return parsed.astimezone(SHANGHAI).date() if parsed.tzinfo else parsed.date()
     except ValueError:
         return None
 
@@ -629,6 +751,10 @@ def _public_task(metadata):
         'category': metadata['category'],
         'created_at': metadata['created_at'],
         'completed_at': metadata['completed_at'],
+        'delivered_at': metadata.get('delivered_at'),
+        'accepted_at': metadata.get('accepted_at'),
+        'closed_at': metadata.get('closed_at'),
+        'review_result': metadata.get('review_result'),
         'status': metadata['status'],
         'conclusion': metadata['conclusion'],
         'skill_decision': metadata['skill_decision'],
@@ -642,7 +768,7 @@ def _public_task(metadata):
 
 def summarize(task_root=TASK_ROOT, from_date=None, to_date=None, date_field='created',
               category=None, status=None, task_type=None, parent_task_id=None):
-    require(date_field in ('created', 'completed', 'applicable'), 'Invalid date field')
+    require(date_field in DATE_FIELDS, 'Invalid date field')
     start = date.fromisoformat(from_date) if from_date else None
     end = date.fromisoformat(to_date) if to_date else None
     require(not start or not end or start <= end, 'Start date must not be after end date')
@@ -667,7 +793,7 @@ def summarize(task_root=TASK_ROOT, from_date=None, to_date=None, date_field='cre
         selected_date = _as_date(dated)
         if selected_date is None:
             undated.append(directory.name)
-            if start or end:
+            if start or end or date_field not in ('created', 'applicable'):
                 continue
         if start and selected_date < start:
             continue
@@ -733,6 +859,8 @@ def main(argv=None):
     change = commands.add_parser('set-status')
     change.add_argument('task_id')
     change.add_argument('status', choices=STATUSES)
+    change.add_argument('--reopen-ref')
+    change.add_argument('--usage', type=json.loads, help='Cumulative child usage by budget dimension')
     completion = change.add_mutually_exclusive_group()
     completion.add_argument('--completed-at')
     completion.add_argument('--clear-completed-at', action='store_true')
@@ -755,7 +883,7 @@ def main(argv=None):
     summary = commands.add_parser('summary')
     summary.add_argument('--from', dest='from_date')
     summary.add_argument('--to', dest='to_date')
-    summary.add_argument('--date-field', choices=('created', 'completed', 'applicable'),
+    summary.add_argument('--date-field', choices=DATE_FIELDS,
                          default='created')
     summary.add_argument('--category')
     summary.add_argument('--status', choices=STATUSES)
@@ -781,7 +909,7 @@ def main(argv=None):
                       'title': title_for(metadata)}
         elif args.command == 'set-status':
             result = set_status(args.task_root, args.task_id, args.status,
-                                args.completed_at, args.clear_completed_at)
+                                args.completed_at, args.clear_completed_at, reopen_ref=args.reopen_ref, usage=args.usage)
         elif args.command == 'record-approved-revisions':
             result = record_approved_revisions(args.task_root, args.task_id, args.contract_revision,
                                                args.plan_revision, args.approval_ref)

@@ -81,7 +81,7 @@ class TaskClosureTests(unittest.TestCase):
         self.assertEqual(self.result()['status'], '执行中')
         self.decide('business', 'accepted')
         self.decide('notes', 'returned')
-        self.assertEqual(self.result()['status'], '执行中')
+        self.assertEqual(self.result()['status'], '笔记待修改')
 
     def test_no_new_wiki_knowledge_requires_reason(self):
         self.manifest['layers']['wiki'] = {'disposition': 'no_candidate'}
@@ -124,6 +124,42 @@ class TaskClosureTests(unittest.TestCase):
         self.manifest['layers']['wiki'] = self.manifest['layers']['summary']
         with self.assertRaisesRegex(ValueError, 'Each layer'):
             self.result()
+
+    def test_compact_candidates_need_distinct_nonempty_sections(self):
+        ref = self.file('closure/compact.md', '## Summary\nresult\n## Archive\nobservations\n## Empty\n')
+        for layer in ('summary', 'archive'):
+            self.manifest['layers'][layer] = dict(ref, disposition='candidate', heading=layer.title())
+        self.assertTrue(self.result()['ok'])
+        for invalid in ('Summary', 'Empty', 'Absent'):
+            self.manifest['layers']['archive']['heading'] = invalid
+            with self.assertRaises(ValueError):
+                self.result()
+
+    def test_compact_preview_preserves_previous_decisions_and_checks_evidence(self):
+        self.file('closure/manifest.json', 'previous decision')
+        self.file('closure/brief.md', '## 任务总结\n结果\n## 复用建议\n条件\n## 过程归档\n验证\n## 风险与复核\n缺口')
+        preview = task_closure.compact_manifest(self.task, ['checks/result.md'], '当前任务')
+        self.assertEqual(preview['contract']['mode'], 'baseline-v1')
+        self.assertEqual(preview['business'], {'status': 'pending'})
+        self.assertEqual(preview['notes'], {'status': 'pending'})
+        self.assertEqual((self.task / 'closure/manifest.json').read_text(), 'previous decision')
+        self.assertEqual(task_closure.validate(self.task, preview)['status'], '已交付待验收')
+        self.file('checks/result.md', 'modified')
+        with self.assertRaisesRegex(ValueError, 'Evidence changed'):
+            task_closure.validate(self.task, preview)
+
+    def test_compact_preview_requires_sources_risks_and_wiki_disposition(self):
+        brief = '## 任务总结\n结果\n## 过程归档\n验证\n## 风险与复核\n'
+        self.file('closure/brief.md', brief)
+        with self.assertRaisesRegex(ValueError, 'Empty candidate'):
+            task_closure.compact_manifest(self.task, ['checks/result.md'], '当前任务', no_wiki_reason='无新增')
+        self.file('closure/brief.md', brief + '待复核')
+        for sources, coverage, reason in [([], '当前任务', '无新增'), (['checks/result.md'], '', '无新增'),
+                                          (['checks/result.md'], '当前任务', None), (['../other'], '当前任务', '无新增')]:
+            with self.assertRaises(ValueError):
+                task_closure.compact_manifest(self.task, sources, coverage, no_wiki_reason=reason)
+        preview = task_closure.compact_manifest(self.task, ['checks/result.md'], '当前任务', no_wiki_reason='无新增')
+        self.assertEqual(preview['layers']['wiki']['disposition'], 'no_candidate')
 
     def test_candidate_outside_closure_rejected(self):
         self.manifest['layers']['summary'] = {'disposition': 'candidate', **self.file('summary.md', 'outside')}
