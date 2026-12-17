@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "revision": 1,
+  "topics": [
+    {
+      "id": "agent-memory",
+      "name": "Agent 长期记忆与证据闭环",
+      "aliases": ["Agent 长期记忆"],
+      "include": ["Agent 的跨任务知识复用与证据追溯"],
+      "exclude": ["仅在单一任务适用的业务结论"],
+      "moc_path": "03 wiki/索引/agent-memory_主题地图.md",
+      "scope": "shared",
+      "status": "active"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "parent_task_id": "S-YYYY-NNN",
+  "contract_revision": 1,
+  "plan_revision": 1,
+  "phases": [{
+    "phase_id": "P01",
+    "goal": "<goal>",
+    "depends_on": [],
+    "inputs": [],
+    "acceptance": [],
+    "state": "not_started",
+    "checkpoint": null,
+    "budget": {"limits": {}, "used": {}, "reserved": {}},
+    "children": []
+  }]
+}

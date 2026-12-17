@@ -162,6 +162,8 @@
     "default_applies_to": "clear-substantive-execution-intent-and-boundary",
     "task_metadata": {
       "task_id_format": "T-YYMM-NNN",
+      "task_id_formats": {"execution": "T-YYMM-NNN", "research": "S-YYYY-NNN", "learning": "L-YYYY-NNN"},
+      "long_task_allocation_enabled": true,
       "month_timezone": "Asia/Shanghai",
       "scope": ".local/tasks",
       "minimum_sequence_width": 3,

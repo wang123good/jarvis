@@ -68,8 +68,12 @@ def run_checks(out, run_id, connector_vault=None, environment_only=False):
                   ['规则', '草稿', '日报', '周报', '决策', '任务总结', '任务契约', '业务对话', 'wiki主题']]
     resources += ['scripts/onboarding.py', 'docs/onboarding.md', 'scripts/brain_wiki.py', 'docs/brain-wiki.md',
                   'templates/wiki/request.example.json', 'templates/wiki/candidate.example.json']
+    resources += ['scripts/brain_topics.py', 'docs/brain-topics.md', 'templates/topics/registry.example.json',
+                  'templates/topics/request.example.json', 'templates/topics/moc.md', 'templates/topics/card.md']
     resources += ['scripts/task_closure.py', 'templates/task-closure-review.md',
                   'templates/task-closure-manifest.json']
+    resources += ['scripts/long_task.py', 'scripts/task_metadata.py', 'scripts/task_preflight.py',
+                  'docs/long-tasks.md', 'templates/long-task/receipt.json', 'templates/long-task/phase-plan.json']
     resources += [
         'templates/brain/README.md',
         'templates/brain/首页.md',

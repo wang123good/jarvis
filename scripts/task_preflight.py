@@ -15,23 +15,42 @@ def check_governance(root=ROOT):
     config = json.loads((root / 'config/defaults.json').read_text(encoding='utf-8'))
     lifecycle = config.get('task_lifecycle', {})
     metadata = lifecycle.get('task_metadata', {})
+    formats = {'execution': 'T-YYMM-NNN', 'research': 'S-YYYY-NNN', 'learning': 'L-YYYY-NNN'}
     if (metadata.get('task_id_format') != 'T-YYMM-NNN'
+            or metadata.get('task_id_formats') != formats
+            or type(metadata.get('long_task_allocation_enabled')) is not bool
             or metadata.get('authority') != 'contract.md'
             or lifecycle.get('session_binding', {}).get('title') != TITLE_FORMAT):
         raise ValueError('Task governance incomplete: defaults disagree with the approved ID/title format')
     for name in ('docs/rules/session.md', 'docs/task-lifecycle.md', 'templates/task.md'):
         text = (root / name).read_text(encoding='utf-8')
-        if 'T-YYMM-NNN' not in text or TITLE_FORMAT not in text:
+        if any(value not in text for value in formats.values()) or TITLE_FORMAT not in text:
             raise ValueError(f'Task governance incomplete: stale ID/title rules in {name}')
-    return {'ok': True, 'read_only': True, 'task_id_format': 'T-YYMM-NNN', 'title_format': TITLE_FORMAT}
+    return {'ok': True, 'read_only': True, 'task_id_format': 'T-YYMM-NNN', 'title_format': TITLE_FORMAT,
+            'task_id_formats': formats, 'long_task_allocation_enabled': metadata['long_task_allocation_enabled']}
 
 
 def check_new_task(task_root, task_id, proposed_title=None):
-    from task_metadata import TASK_ID_PATTERN, _task_directory, load_structured_metadata, title_for
+    from task_metadata import TASK_ID_PATTERN, _task_directory, linked_parent, load_structured_metadata, title_for
+    from task_metadata import require_unique_thread
     if not TASK_ID_PATTERN.fullmatch(task_id):
-        raise ValueError('New tasks require an allocated T-YYMM-NNN ID; legacy IDs are read-only')
+        raise ValueError('New tasks require an allocated T/S/L ID; legacy IDs are read-only')
     directory = _task_directory(task_root, task_id)
     metadata = load_structured_metadata(directory / 'contract.md', task_id)
+    if task_id[0] in 'SL':
+        path = directory / 'type-source.json'
+        if path.resolve() != path:
+            raise ValueError('Type source must not be redirected')
+        reserved = json.loads(path.read_text(encoding='utf-8'))
+        if reserved != {key: metadata[key] for key in ('task_id', 'task_type', 'type_source')}:
+            raise ValueError('Long task card does not match the allocation record')
+        thread = metadata['thread']
+        if not thread['source_thread_id'] or not thread['project_id'] or thread['source_thread_id'] == thread['task_thread_id']:
+            raise ValueError('Long task needs the originating chat and a separate dedicated thread in its project')
+    if metadata.get('parent_task_id'):
+        linked_parent(task_root, metadata)
+    thread = metadata['thread']
+    require_unique_thread(task_root, task_id, thread['project_id'], thread['task_thread_id'])
     expected = title_for(metadata)
     if proposed_title is not None and proposed_title != expected:
         raise ValueError(f'Proposed chat title must equal {expected}')

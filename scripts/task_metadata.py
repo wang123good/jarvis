@@ -1,7 +1,9 @@
 """Allocate task IDs and validate structured task metadata stored in contract.md."""
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
+from functools import wraps
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -12,7 +14,11 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parents[1]
 TASK_ROOT = ROOT / '.local/tasks'
 SHANGHAI = timezone(timedelta(hours=8))
-TASK_ID_PATTERN = re.compile(r'^T-(\d{4})-(\d{3,})$')
+MONTH_PERIOD = r'[0-9]{2}(?:0[1-9]|1[0-2])'
+YEAR_PERIOD = r'(?!0000)[0-9]{4}'
+# The four-digit S/L period also accepts existing monthly IDs without rewriting them.
+TASK_ID_PATTERN = re.compile(rf'^(?:T-{MONTH_PERIOD}|[SL]-{YEAR_PERIOD})-[0-9]{{3,}}$')
+TASK_PREFIXES = {'execution': 'T', 'research': 'S', 'learning': 'L'}
 TASK_DIRECTORY_PATTERN = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,79}$')
 METADATA_PATTERN = re.compile(
     r'```json[ \t]+task-metadata[ \t]*\r?\n(?P<body>.*?)\r?\n```',
@@ -51,6 +57,7 @@ DESIGN_STATES = {
     'not_applicable',
 }
 TITLE_SYNC_STATES = {'pending', 'synced', 'failed', 'unavailable', 'not_applicable'}
+REVISION_FIELDS = ('contract_revision', 'plan_revision')
 
 
 def require(condition, message):
@@ -91,11 +98,28 @@ def current_month(value=None):
     return (value or datetime.now(SHANGHAI)).strftime('%y%m')
 
 
-def allocate_task_id(task_root=TASK_ROOT, month=None):
+def current_year(value=None):
+    current = value.astimezone(SHANGHAI) if value is not None else datetime.now(SHANGHAI)
+    return f'{current.year:04d}'
+
+
+def allocate_task_id(task_root=TASK_ROOT, month=None, task_type='execution', type_source=None, *, year=None):
     """Atomically reserve the next ID by creating its task directory."""
+    require(task_type in TASK_PREFIXES, 'Unknown task type')
+    if task_type == 'execution':
+        require(year is None, '--year is only for S/L tasks')
+        period_field = 'month'
+        period = month_text(current_month() if month is None else month)
+    else:
+        require(month is None, 'S/L tasks use --year, not --month')
+        require(isinstance(type_source, str) and type_source.strip(),
+                'S/L allocation requires the explicit user initiation reference')
+        period_field = 'year'
+        period = current_year() if year is None else year
+        require(isinstance(period, str) and re.fullmatch(YEAR_PERIOD, period), 'Year must use YYYY')
     root = Path(task_root).resolve()
     root.mkdir(parents=True, exist_ok=True)
-    prefix = f'T-{month_text(month or current_month())}-'
+    prefix = f'{TASK_PREFIXES[task_type]}-{period}-'
     highest = 0
     for child in root.iterdir():
         if not child.is_dir():
@@ -112,7 +136,17 @@ def allocate_task_id(task_root=TASK_ROOT, month=None):
             directory.mkdir()
         except FileExistsError:
             continue
-        return {'task_id': task_id, 'directory': str(directory), 'month': prefix[2:6]}
+        if task_type != 'execution':
+            with (directory / 'type-source.json').open('x', encoding='utf-8') as stream:
+                json.dump({'task_id': task_id, 'task_type': task_type, 'type_source': type_source}, stream,
+                          ensure_ascii=False)
+        return {'task_id': task_id, 'directory': str(directory), period_field: period, 'task_type': task_type}
+
+
+def task_type_for(task_id):
+    if not TASK_ID_PATTERN.fullmatch(task_id):
+        return None
+    return next(kind for kind, prefix in TASK_PREFIXES.items() if prefix == task_id[0])
 
 
 def title_for(metadata):
@@ -125,6 +159,15 @@ def _validate_decision(value, field, allowed):
     require(value['state'] in allowed, f'Invalid {field}.state')
     require(value['note'] is None or
             (isinstance(value['note'], str) and value['note'].strip()), f'Invalid {field}.note')
+
+
+def validate_approved_revisions(value):
+    require(isinstance(value, dict) and set(value) == {*REVISION_FIELDS, 'approval_ref'},
+            'Approved revisions need contract_revision, plan_revision and approval_ref')
+    require(all(type(value[key]) is int and value[key] >= 1 for key in REVISION_FIELDS),
+            'Approved revisions must be positive integers')
+    require(isinstance(value['approval_ref'], str) and value['approval_ref'].strip(),
+            'Approved revisions need a human approval reference')
 
 
 def validate_metadata(metadata, expected_task_id=None):
@@ -141,6 +184,25 @@ def validate_metadata(metadata, expected_task_id=None):
             'Invalid task_id')
     if expected_task_id is not None:
         require(metadata['task_id'] == expected_task_id, 'Task ID does not match its directory')
+    kind = task_type_for(metadata['task_id'])
+    require(metadata.get('task_type', 'execution') == kind, 'Task type does not match its ID prefix')
+    if kind != 'execution':
+        require(isinstance(metadata.get('type_source'), str) and metadata['type_source'].strip(),
+                'S/L cards need the explicit user initiation reference')
+    parent = metadata.get('parent_task_id')
+    phase = metadata.get('phase_id')
+    if parent is not None or phase is not None:
+        require(kind == 'execution' and isinstance(parent, str) and
+                task_type_for(parent) in {'research', 'learning'}, 'Only T can be a child of S/L')
+        require(isinstance(phase, str) and re.fullmatch(r'P\d{2,}', phase), 'Child needs a phase ID')
+        require(all(isinstance(metadata.get(key), str) and metadata[key].strip()
+                    for key in ('parent_thread_id', 'dispatch_ref')), 'Child needs a parent thread and dispatch approval reference')
+    else:
+        require(metadata.get('parent_thread_id') is None and metadata.get('dispatch_ref') is None,
+                'Parent binding requires a parent task and phase')
+    if 'approved_revisions' in metadata:
+        require(parent is not None, 'Receipt revision approval is only for a linked T child')
+        validate_approved_revisions(metadata['approved_revisions'])
     require(isinstance(metadata['task_name'], str) and metadata['task_name'].strip()
             and '\n' not in metadata['task_name'] and '\r' not in metadata['task_name'],
             'task_name must be one nonempty line')
@@ -309,6 +371,7 @@ def load_card(directory, task_id=None):
         metadata['_missing_fields'] = []
         metadata['_warnings'] = []
         return metadata
+    require(not task_id.startswith(('S-', 'L-')), 'S/L cards require a valid ID and structured metadata')
     return parse_legacy_contract(contract, task_id)
 
 
@@ -342,23 +405,74 @@ def _task_directory(task_root, task_id):
     require(TASK_DIRECTORY_PATTERN.fullmatch(task_id), 'Invalid task directory ID')
     root = Path(task_root).resolve()
     directory = (root / task_id).resolve()
-    require(directory.parent == root and directory.is_dir(), 'Use an existing task directory')
+    require(directory == root / task_id and directory.is_dir(), 'Use an existing task directory')
     return directory
 
 
-def set_status(task_root, task_id, status, completed_at=None, clear_completed_at=False):
-    require(status in STATUSES, 'Invalid task status')
-    require(not (completed_at and clear_completed_at), 'Choose set or clear completion time')
-    directory = _task_directory(task_root, task_id)
-    metadata = load_card(directory, task_id)
-    require(metadata['_metadata_kind'] == 'structured',
-            'Legacy task cards are read-only; add structured metadata before changing status')
+def require_unique_thread(task_root, task_id, project_id, thread_id):
+    if not thread_id or not project_id:
+        return
+    root = Path(task_root).resolve()
+    for directory in sorted(root.iterdir()):
+        if directory.name == task_id or not TASK_ID_PATTERN.fullmatch(directory.name):
+            continue
+        path = directory / 'contract.md'
+        if not path.is_file():
+            continue
+        require(path.resolve() == path, f'Redirected task card: {directory.name}')
+        match = METADATA_PATTERN.search(path.read_text(encoding='utf-8'))
+        if not match:
+            continue  # Historical cards without structured thread metadata cannot claim a thread.
+        try:
+            other = json.loads(match.group('body'))['thread']
+            other_project, other_thread = other['project_id'], other['task_thread_id']
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ValueError(f'Cannot verify thread ownership of {directory.name}') from exc
+        if (isinstance(other_project, str) and other_project.strip() == project_id.strip()
+                and isinstance(other_thread, str) and other_thread.strip() == thread_id.strip()):
+            raise ValueError(f'Thread is already bound to {directory.name} in this project')
+
+
+@contextmanager
+def task_mutation_lock(task_root):
+    path = Path(task_root).resolve() / '.thread-binding.lock'
+    try:
+        stream = path.open('x', encoding='utf-8')
+    except FileExistsError as exc:
+        raise ValueError('Task metadata or receipt writer is busy; check the existing writer before retrying') from exc
+    try:
+        with stream:
+            stream.write(str(os.getpid()))
+        yield
+    finally:
+        path.unlink()
+
+
+def serialized_mutation(operation):
+    @wraps(operation)
+    def locked(task_root, *args, **kwargs):
+        with task_mutation_lock(task_root):
+            return operation(task_root, *args, **kwargs)
+    return locked
+
+
+def linked_parent(task_root, child):
+    parent_id = child['parent_task_id']
+    directory = _task_directory(task_root, parent_id)
+    parent = load_structured_metadata(directory / 'contract.md', parent_id)
+    thread = parent['thread']
+    require(thread['task_thread_id'] is not None and thread['task_thread_id'] == child['parent_thread_id'],
+            'Parent thread binding does not match')
+    require(thread['project_id'] and thread['project_id'] == child['thread']['project_id'],
+            'Parent and child must belong to the same project')
+    require(child['thread']['source_thread_id'] == thread['task_thread_id'] and
+            child['thread']['task_thread_id'] != thread['task_thread_id'], 'Child needs a separate thread from its parent')
+    require_unique_thread(task_root, parent_id, thread['project_id'], thread['task_thread_id'])
+    return parent
+
+
+def _set_status_fields(metadata, status):
     metadata['status'] = status
-    if completed_at is not None:
-        parse_datetime(completed_at, 'completed_at')
-        metadata['completed_at'] = completed_at
-    elif clear_completed_at:
-        metadata['completed_at'] = None
     sync = metadata['thread']['title_sync']
     expected = title_for(metadata)
     if metadata['thread']['task_thread_id'] is None:
@@ -369,12 +483,82 @@ def set_status(task_root, task_id, status, completed_at=None, clear_completed_at
     else:
         sync.update(status='pending', expected_title=expected,
                     observed_title=None, checked_at=None, error=None)
+    return expected
+
+
+@serialized_mutation
+def record_approved_revisions(task_root, task_id, contract_revision, plan_revision, approval_ref):
+    directory = _task_directory(task_root, task_id)
+    path = directory / 'contract.md'
+    require(path.resolve() == path, 'Redirected task card is not allowed')
+    metadata = load_structured_metadata(path, task_id)
+    require(metadata.get('parent_task_id'), 'Expected a linked T child task')
+    approved = dict(contract_revision=contract_revision, plan_revision=plan_revision, approval_ref=approval_ref)
+    validate_approved_revisions(approved)
+    prior = metadata.get('approved_revisions')
+    result = {'ok': True, 'task_id': task_id, 'approved_revisions': approved}
+    if approved == prior:
+        return result
+    require(metadata['status'] not in {'已验收', '已取消', '已交付无需验收'},
+            'Child is closed; explicitly reopen before recording a new approval')
+    if prior is not None:
+        deltas = [approved[key] - prior[key] for key in REVISION_FIELDS]
+        require(all(delta in (0, 1) for delta in deltas) and any(deltas),
+                'Advance each changed approved revision by one; never reuse or roll back an approval')
+        require(approval_ref != prior['approval_ref'], 'New revisions need a new human approval reference')
+    metadata['approved_revisions'] = approved
+    if metadata['status'] == '已交付待笔记复核':
+        _set_status_fields(metadata, '已交付待验收')
+        metadata['completed_at'] = None
+    write_metadata(path, metadata)
+    return result
+
+
+@serialized_mutation
+def set_status(task_root, task_id, status, completed_at=None, clear_completed_at=False):
+    require(status in STATUSES, 'Invalid task status')
+    require(not (completed_at and clear_completed_at), 'Choose set or clear completion time')
+    directory = _task_directory(task_root, task_id)
+    metadata = load_card(directory, task_id)
+    require(metadata['_metadata_kind'] == 'structured',
+            'Legacy task cards are read-only; add structured metadata before changing status')
+    if metadata.get('parent_task_id') and status in {'已交付待笔记复核', '已验收', '已交付无需验收'}:
+        require(status != '已交付无需验收', 'Linked T children require human acceptance')
+        from long_task import require_parent_acceptance
+        require_parent_acceptance(task_root, task_id, status)
+    if completed_at is not None:
+        parse_datetime(completed_at, 'completed_at')
+        metadata['completed_at'] = completed_at
+    elif clear_completed_at:
+        metadata['completed_at'] = None
+    expected = _set_status_fields(metadata, status)
     write_metadata(directory / 'contract.md', metadata)
     return {'ok': True, 'task_id': task_id, 'status': status,
             'completed_at': metadata['completed_at'], 'expected_title': expected,
             'title_sync': metadata['thread']['title_sync']['status']}
 
 
+def bind_thread(task_root, task_id, thread_id, project_id, observed_title):
+    from task_preflight import check_new_task
+    directory = _task_directory(task_root, task_id)
+    path = directory / 'contract.md'
+    with task_mutation_lock(task_root):
+        check_new_task(task_root, task_id, observed_title)
+        metadata = load_structured_metadata(path, task_id)
+        thread = metadata['thread']
+        require(thread['project_id'] == project_id and project_id, 'Observed project does not match the card')
+        require(thread_id.strip() and thread_id == thread_id.strip() and thread_id != thread['source_thread_id'],
+                'Use a distinct dedicated thread without surrounding whitespace')
+        require(thread['task_thread_id'] in (None, thread_id), 'Task already has a different bound thread')
+        require_unique_thread(task_root, task_id, project_id, thread_id)
+        thread['task_thread_id'] = thread_id
+        thread['title_sync'].update(status='synced', expected_title=observed_title, observed_title=observed_title,
+                                    checked_at=now_text(), error=None)
+        write_metadata(path, metadata)
+    return {'ok': True, 'task_id': task_id, 'thread_id': thread_id, 'project_id': project_id, 'title': observed_title}
+
+
+@serialized_mutation
 def check_title(task_root, task_id, observed_title, checked_at=None):
     directory = _task_directory(task_root, task_id)
     metadata = load_card(directory, task_id)
@@ -401,6 +585,7 @@ def check_title(task_root, task_id, observed_title, checked_at=None):
             'error': sync['error']}
 
 
+@serialized_mutation
 def mark_thread_unavailable(task_root, task_id, reason, checked_at=None):
     require(isinstance(reason, str) and reason.strip(), 'Thread unavailability needs a reason')
     directory = _task_directory(task_root, task_id)
@@ -437,6 +622,9 @@ def _as_date(value):
 def _public_task(metadata):
     return {
         'task_id': metadata['task_id'],
+        'task_type': task_type_for(metadata['task_id']) if metadata['_metadata_kind'] == 'structured' else None,
+        'parent_task_id': metadata.get('parent_task_id'),
+        'phase_id': metadata.get('phase_id'),
         'task_name': metadata['task_name'],
         'category': metadata['category'],
         'created_at': metadata['created_at'],
@@ -453,7 +641,7 @@ def _public_task(metadata):
 
 
 def summarize(task_root=TASK_ROOT, from_date=None, to_date=None, date_field='created',
-              category=None, status=None):
+              category=None, status=None, task_type=None, parent_task_id=None):
     require(date_field in ('created', 'completed', 'applicable'), 'Invalid date field')
     start = date.fromisoformat(from_date) if from_date else None
     end = date.fromisoformat(to_date) if to_date else None
@@ -490,6 +678,10 @@ def summarize(task_root=TASK_ROOT, from_date=None, to_date=None, date_field='cre
         if status is not None and metadata.get('status') != status:
             continue
         task = _public_task(metadata)
+        if task_type is not None and task['task_type'] != task_type:
+            continue
+        if parent_task_id is not None and task['parent_task_id'] != parent_task_id:
+            continue
         task['date_value'] = dated
         task['date_basis'] = basis
         tasks.append(task)
@@ -505,8 +697,12 @@ def summarize(task_root=TASK_ROOT, from_date=None, to_date=None, date_field='cre
             'date_field': date_field,
             'category': category,
             'status': status,
+            'task_type': task_type,
+            'parent_task_id': parent_task_id,
         },
         'task_count': len(tasks),
+        'top_level_count': sum(not task['parent_task_id'] for task in tasks),
+        'child_count': sum(bool(task['parent_task_id']) for task in tasks),
         'structured_count': sum(task['metadata_kind'] == 'structured' for task in tasks),
         'legacy_count': sum(task['metadata_kind'] == 'legacy' for task in tasks),
         'by_status': dict(sorted(status_counts.items())),
@@ -526,7 +722,10 @@ def main(argv=None):
                         help='Override the task directory for tests or controlled inspection')
     commands = parser.add_subparsers(dest='command', required=True)
     allocate = commands.add_parser('allocate')
-    allocate.add_argument('--month', help='YYMM; defaults to the current Asia/Shanghai month')
+    allocate.add_argument('--month', help='T only: YYMM; defaults to the current Asia/Shanghai month')
+    allocate.add_argument('--year', help='S/L only: YYYY; defaults to the current Asia/Shanghai year')
+    allocate.add_argument('--type', choices=TASK_PREFIXES, default='execution')
+    allocate.add_argument('--type-source', help='Reference to the explicit user initiation for S/L')
     show = commands.add_parser('show')
     show.add_argument('task_id')
     title = commands.add_parser('title')
@@ -537,9 +736,19 @@ def main(argv=None):
     completion = change.add_mutually_exclusive_group()
     completion.add_argument('--completed-at')
     completion.add_argument('--clear-completed-at', action='store_true')
+    approval = commands.add_parser('record-approved-revisions')
+    approval.add_argument('task_id')
+    approval.add_argument('--contract-revision', type=int, required=True)
+    approval.add_argument('--plan-revision', type=int, required=True)
+    approval.add_argument('--approval-ref', required=True)
     check = commands.add_parser('check-title')
     check.add_argument('task_id')
     check.add_argument('--observed-title', required=True)
+    bind = commands.add_parser('bind-thread')
+    bind.add_argument('task_id')
+    bind.add_argument('--thread-id', required=True)
+    bind.add_argument('--project-id', required=True)
+    bind.add_argument('--observed-title', required=True)
     unavailable = commands.add_parser('mark-thread-unavailable')
     unavailable.add_argument('task_id')
     unavailable.add_argument('--reason', required=True)
@@ -550,12 +759,16 @@ def main(argv=None):
                          default='created')
     summary.add_argument('--category')
     summary.add_argument('--status', choices=STATUSES)
+    summary.add_argument('--type', choices=TASK_PREFIXES)
+    summary.add_argument('--parent-task-id')
     args = parser.parse_args(argv)
     try:
         if args.command == 'allocate':
             from task_preflight import check_governance
-            check_governance(ROOT)
-            result = allocate_task_id(args.task_root, args.month)
+            governance = check_governance(ROOT)
+            require(args.type == 'execution' or governance['long_task_allocation_enabled'],
+                    'New S/L allocation is disabled; existing cards remain readable')
+            result = allocate_task_id(args.task_root, args.month, args.type, args.type_source, year=args.year)
         elif args.command == 'show':
             directory = _task_directory(args.task_root, args.task_id)
             result = load_card(directory, args.task_id)
@@ -569,13 +782,18 @@ def main(argv=None):
         elif args.command == 'set-status':
             result = set_status(args.task_root, args.task_id, args.status,
                                 args.completed_at, args.clear_completed_at)
+        elif args.command == 'record-approved-revisions':
+            result = record_approved_revisions(args.task_root, args.task_id, args.contract_revision,
+                                               args.plan_revision, args.approval_ref)
         elif args.command == 'check-title':
             result = check_title(args.task_root, args.task_id, args.observed_title)
+        elif args.command == 'bind-thread':
+            result = bind_thread(args.task_root, args.task_id, args.thread_id, args.project_id, args.observed_title)
         elif args.command == 'mark-thread-unavailable':
             result = mark_thread_unavailable(args.task_root, args.task_id, args.reason)
         else:
             result = summarize(args.task_root, args.from_date, args.to_date,
-                               args.date_field, args.category, args.status)
+                               args.date_field, args.category, args.status, args.type, args.parent_task_id)
     except (OSError, ValueError, TypeError) as exc:
         print(json.dumps({'ok': False, 'error': str(exc)}, ensure_ascii=True))
         return 2
