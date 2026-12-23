@@ -21,13 +21,7 @@ def check_limit(limits, total, label):
 def inspect_plan(root, parent, child=None, closing=False, cancelling=False):
     parent_id = parent['task_id']
     path = _task_directory(root, parent_id) / 'phase-plan.json'
-    require(path.resolve() == path and path.is_file(), f'{parent_id} needs phase-plan.json')
-    plan = json.loads(path.read_text(encoding='utf-8'))
-    require(isinstance(plan, dict) and plan.get('parent_task_id') == parent_id and plan.get('schema_version') == 1
-            and all(type(plan.get(key)) is int and plan[key] > 0 for key in ('contract_revision', 'plan_revision')),
-            'Invalid parent phase plan identity or revision')
-    phases = plan.get('phases')
-    require(isinstance(phases, list) and phases, 'Missing phases')
+    require(path.resolve() == path, 'Redirected phase plan')
     cards = {}
     for folder in Path(root).resolve().glob('T-*'):
         card_path = folder / 'contract.md'
@@ -40,6 +34,16 @@ def inspect_plan(root, parent, child=None, closing=False, cancelling=False):
                 cards[folder.name] = card
     if child:
         cards[child['task_id']] = child
+    # Only a continuous parent with no linked work can dispense with the ledger.
+    if parent.get('parent_mode') == 'continuous' and not cards and not path.exists():
+        return {}
+    require(path.is_file(), f'{parent_id} needs phase-plan.json')
+    plan = json.loads(path.read_text(encoding='utf-8'))
+    require(isinstance(plan, dict) and plan.get('parent_task_id') == parent_id and plan.get('schema_version') == 1
+            and all(type(plan.get(key)) is int and plan[key] > 0 for key in ('contract_revision', 'plan_revision')),
+            'Invalid parent phase plan identity or revision')
+    phases = plan.get('phases')
+    require(isinstance(phases, list) and phases, 'Missing phases')
     complete, seen, assigned = set(), set(), set()
     child_limits = {}
     total = Counter()
@@ -115,6 +119,8 @@ def inspect_plan(root, parent, child=None, closing=False, cancelling=False):
 def check_dispatch(root, child):
     parent = linked_parent(root, child)
     require(parent['status'] == '执行中', 'Parent is not executing')
+    from research_task import check_dispatch as check_research_dispatch
+    check_research_dispatch(root, parent, child)
     return inspect_plan(root, parent, child)
 
 
@@ -122,6 +128,9 @@ def check_transition(root, card, status, usage):
     if not card.get('parent_task_id'):
         if status == '执行中':
             require(card['thread']['task_thread_id'], 'Bind the parent chat first')
+            from research_task import check_parent
+            research = check_parent(root, card)
+            require(research is None or research['charter'], 'Confirm the research charter first')
         if status in CLOSED:
             inspect_plan(root, card, closing=True, cancelling=status == '已取消')
         return

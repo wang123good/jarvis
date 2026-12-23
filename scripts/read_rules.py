@@ -13,6 +13,8 @@ LIFECYCLE = 'docs/task-lifecycle.md'
 ROUTES = {
     'task': ('docs/rules/task.md', 'docs/task-knowledge.md', CONTRACT),
     'intent': ('docs/rules/intent.md',),
+    'research': ('docs/rules/intent.md', 'docs/long-tasks.md', 'docs/research-tasks.md'),
+    'learning': ('docs/rules/intent.md', 'docs/long-tasks.md', 'docs/learning-tasks.md', 'docs/rules/knowledge.md'),
     'new': ('docs/rules/session.md', LIFECYCLE, 'templates/task.md', 'templates/task-session-handoff.md'),
     'resume': ('docs/rules/session.md', 'docs/rules/resume.md', LIFECYCLE),
     'lifecycle': ('docs/rules/session.md', LIFECYCLE),

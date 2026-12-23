@@ -4,7 +4,14 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-TITLE_FORMAT = '【<task_id>】<任务名称>【<当前状态>】'
+TITLE_FORMAT = '【<task_id>】<标题短语>【<当前状态>】'
+TITLE_PHRASE_POLICY = {
+    'field': 'thread.title_phrase',
+    'min_chars': 1,
+    'max_chars': 10,
+    'scope': 'dedicated-task-thread-only',
+    'discussion_chats_exempt': True,
+}
 SUPPORTED_POLICY = {'completion': 'A3', 'plan_approval': 'B2', 'simple_task': 'C2'}
 
 
@@ -20,11 +27,26 @@ def check_governance(root=ROOT):
         raise ValueError('Task governance incomplete: expected approved A3 / B2 / C2 policy')
     metadata = lifecycle.get('task_metadata', {})
     formats = {'execution': 'T-YYMM-NNN', 'research': 'S-YYYY-NNN', 'learning': 'L-YYYY-NNN'}
+    binding = lifecycle.get('session_binding', {})
+    phrase_policy = binding.get('title_phrase')
+    phrase_policy_valid = (
+        isinstance(phrase_policy, dict)
+        and set(phrase_policy) == set(TITLE_PHRASE_POLICY)
+        and phrase_policy.get('field') == TITLE_PHRASE_POLICY['field']
+        and type(phrase_policy.get('min_chars')) is int
+        and phrase_policy.get('min_chars') == TITLE_PHRASE_POLICY['min_chars']
+        and type(phrase_policy.get('max_chars')) is int
+        and phrase_policy.get('max_chars') == TITLE_PHRASE_POLICY['max_chars']
+        and phrase_policy.get('scope') == TITLE_PHRASE_POLICY['scope']
+        and type(phrase_policy.get('discussion_chats_exempt')) is bool
+        and phrase_policy.get('discussion_chats_exempt') is True
+    )
     if (metadata.get('task_id_format') != 'T-YYMM-NNN'
             or metadata.get('task_id_formats') != formats
             or type(metadata.get('long_task_allocation_enabled')) is not bool
             or metadata.get('authority') != 'contract.md'
-            or lifecycle.get('session_binding', {}).get('title') != TITLE_FORMAT):
+            or binding.get('title') != TITLE_FORMAT
+            or not phrase_policy_valid):
         raise ValueError('Task governance incomplete: defaults disagree with the approved ID/title format')
     for name in ('docs/rules/session.md', 'docs/task-lifecycle.md', 'templates/task.md'):
         text = (root / name).read_text(encoding='utf-8')
@@ -42,20 +64,29 @@ def check_new_task(task_root, task_id, proposed_title=None):
         raise ValueError('New tasks require an allocated T/S/L ID; legacy IDs are read-only')
     directory = _task_directory(task_root, task_id)
     metadata = load_structured_metadata(directory / 'contract.md', task_id)
+    thread = metadata['thread']
+    if not thread.get('title_phrase'):
+        raise ValueError('Dedicated task threads require thread.title_phrase (1-10 characters)')
     if task_id[0] in 'SL':
         path = directory / 'type-source.json'
         if path.resolve() != path:
             raise ValueError('Type source must not be redirected')
         reserved = json.loads(path.read_text(encoding='utf-8'))
+        managed = task_id.startswith('S-') and isinstance(reserved, dict) and 'research_policy' in reserved
+        if managed:
+            policy = reserved.pop('research_policy')
+            if type(policy) is not int or policy != 1:
+                raise ValueError('Invalid research policy')
         if reserved != {key: metadata[key] for key in ('task_id', 'task_type', 'type_source')}:
             raise ValueError('Long task card does not match the allocation record')
-        thread = metadata['thread']
         if not thread['source_thread_id'] or not thread['project_id'] or thread['source_thread_id'] == thread['task_thread_id']:
             raise ValueError('Long task needs the originating chat and a separate dedicated thread in its project')
+        if task_id.startswith('S-'):
+            from research_task import check_parent
+            check_parent(task_root, metadata)
     if metadata.get('parent_task_id'):
         from task_phases import check_dispatch
         check_dispatch(task_root, metadata)
-    thread = metadata['thread']
     require_unique_thread(task_root, task_id, thread['project_id'], thread['task_thread_id'])
     expected = title_for(metadata)
     if proposed_title is not None and proposed_title != expected:

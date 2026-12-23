@@ -33,15 +33,19 @@
 | --- | --- |
 | task | 实质任务读 `docs/rules/task.md`、任务知识应用、职责定义中的契约就绪小节 |
 | intent | 意图待确认、聊天转任务或任务中偏题，读 `docs/rules/intent.md` |
+| research | S 发起、绑定接收和恢复；S 专属会话中处理实质新议题、漂移、派发及知识复盘前，读专项规程 |
+| learning | L 发起、绑定接收、恢复、测评和记忆检查时读专项规程 |
+| learning | L 发起、接收、恢复和学习推进，按 E15 处理归属、出题、间隔复测、实践及记忆验收；旧契约优先，不自动迁移 |
 | new / resume / lifecycle / delivery | 新建、恢复、编排或 Skill 判断、交付或状态变更均读 `docs/rules/session.md` 和 `docs/task-lifecycle.md`。新建另读任务及交接模板，恢复另读 `docs/rules/resume.md`，交付或状态变更另读 `docs/rules/delivery.md` |
 | loop | 已批准的长路径，`docs/rules/loop.md`、`docs/task-loop.md`、`config/defaults.json` |
 | worker | 评估或执行委派，`docs/rules/worker.md` |
 | release | GitHub 发布、同步或版本查询，`docs/rules/release.md` |
-| knowledge | 知识检索或接入，`docs/rules/knowledge.md` |
+| knowledge | 知识检索或接入；日常实质讨论涉及既学概念、历史结论、设计取舍、失败经验时主动按 I11 检索，`docs/rules/knowledge.md` |
 | cleanup | 会话清理、归档、删除或清除磁盘记录，`docs/rules/cleanup.md` |
 | retention | 整理留存、知识收尾、长期能力及项目约定，`docs/rules/retention.md`、`docs/task-lifecycle.md`、`docs/environment.md` |
 | profile | 画像维护，`docs/rules/profile.md`、`docs/user-profile.md` |
 | persona | 开关启用后的首次装载与表达适配，`docs/rules/persona.md`、`docs/persona.md` |
 
-- **E09 任务编号前置检查** 新实质任务在建卡前先运行 `python -X utf8 scripts/task_preflight.py`，再加载 `new` 路由，由 `scripts/task_metadata.py allocate` 分配 `T-YYMM-NNN`、`S-YYYY-NNN` 或 `L-YYYY-NNN`。脚本缺失或规则不一致时停止建卡/创建聊天，不手编编号。专属聊天标题为 `【<task_id>】<任务名称>【<当前状态>】`，创建和接收前用 `--task-id` 和 `--proposed-title` 检查。旧卡保留编号及验收证据。
+- **E09 任务编号前置检查** 新实质任务在建卡前先运行 `python -X utf8 scripts/task_preflight.py`，再加载 `new` 路由，由 `scripts/task_metadata.py allocate` 分配 `T-YYMM-NNN`、`S-YYYY-NNN` 或 `L-YYYY-NNN`。脚本缺失或规则不一致时停止建卡/创建聊天，不手编编号。专属聊天标题为 `【<task_id>】<标题短语>【<当前状态>】`；标题短语取任务卡 `thread.title_phrase`，按任务描述概括关键概念，去首尾空白后 1–10 个字符，单行且不含 `【】`，完整任务名保留在 `task_name`；未绑定任务的讨论类会话不适用。创建和接收前用 `--task-id` 和 `--proposed-title` 检查。旧卡保留编号及验收证据。
 - **E13 两层长期任务** 只有用户在主对话明确发起长期研究（S）或长期学习（L）才走 [长期任务规程](docs/long-tasks.md)，先读全文再执行。S/L 必须绑定独立专属聊天；其下具体长时闭环 T 子任务须由用户明确发起或批准并另开独立聊天。子任务回执送达和人工验收在绑定的 S/L 聊天核对、记录，验收后的总结供该聊天续作。创建和跨聊天发送分别核对用户授权，不以规则或另一聊天的请求代替人的授权。
+- **E13a 专项优先** S/L 父层是持续知识活动。明确类型与主题即为初始方向，按最小卡启动，不重复复核草案、不审批进入 P02 等日常步骤。仅异常分支停问；保留具体授权、旧约定、正式收尾与独立 T 验收。新父卡标题状态取 `task_metadata.py title` 的展示状态。

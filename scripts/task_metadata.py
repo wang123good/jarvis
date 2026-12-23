@@ -60,6 +60,8 @@ DESIGN_STATES = {
     'not_applicable',
 }
 TITLE_SYNC_STATES = {'pending', 'synced', 'failed', 'unavailable', 'not_applicable'}
+TITLE_PHRASE_MIN_CHARS = 1
+TITLE_PHRASE_MAX_CHARS = 10
 REVISION_FIELDS = ('contract_revision', 'plan_revision')
 COMPLETED = {'已验收', '已交付无需验收'}
 CLOSED = COMPLETED | {'已取消'}
@@ -146,8 +148,10 @@ def allocate_task_id(task_root=TASK_ROOT, month=None, task_type='execution', typ
             continue
         if task_type != 'execution':
             with (directory / 'type-source.json').open('x', encoding='utf-8') as stream:
-                json.dump({'task_id': task_id, 'task_type': task_type, 'type_source': type_source}, stream,
-                          ensure_ascii=False)
+                allocation = {'task_id': task_id, 'task_type': task_type, 'type_source': type_source}
+                if task_type == 'research':
+                    allocation['research_policy'] = 1
+                json.dump(allocation, stream, ensure_ascii=False)
         return {'task_id': task_id, 'directory': str(directory), period_field: period, 'task_type': task_type}
 
 
@@ -157,8 +161,28 @@ def task_type_for(task_id):
     return next(kind for kind, prefix in TASK_PREFIXES.items() if prefix == task_id[0])
 
 
+def title_phrase_for(metadata):
+    thread = metadata.get('thread')
+    if isinstance(thread, dict) and thread.get('title_phrase'):
+        return thread['title_phrase']
+    return metadata['task_name']
+
+
+def display_status(metadata):
+    status = metadata['status']
+    if 'parent_mode' not in metadata:
+        return status
+    if status in COMPLETED:
+        return '已完成'
+    if status == '已取消':
+        return '已终止'
+    if status in ('已暂停', '失败/停止'):
+        return '已暂停'
+    return '进行中' if status == '执行中' else '待确认'
+
+
 def title_for(metadata):
-    return f"【{metadata['task_id']}】{metadata['task_name']}【{metadata['status']}】"
+    return f"【{metadata['task_id']}】{title_phrase_for(metadata)}【{display_status(metadata)}】"
 
 
 def _validate_decision(value, field, allowed):
@@ -178,6 +202,17 @@ def validate_approved_revisions(value):
             'Approved revisions need a human approval reference')
 
 
+def validate_title_phrase(value):
+    require(isinstance(value, str), 'title_phrase must be a string')
+    require(value and value == value.strip(),
+            'title_phrase must be nonempty without surrounding whitespace')
+    require(value.isprintable(), 'title_phrase must be single-line printable text')
+    require('【' not in value and '】' not in value,
+            'title_phrase cannot contain title brackets')
+    require(TITLE_PHRASE_MIN_CHARS <= len(value) <= TITLE_PHRASE_MAX_CHARS,
+            f'title_phrase must be {TITLE_PHRASE_MIN_CHARS}-{TITLE_PHRASE_MAX_CHARS} characters')
+
+
 def validate_metadata(metadata, expected_task_id=None):
     require(isinstance(metadata, dict), 'Task metadata must be an object')
     required = {
@@ -193,6 +228,9 @@ def validate_metadata(metadata, expected_task_id=None):
     if expected_task_id is not None:
         require(metadata['task_id'] == expected_task_id, 'Task ID does not match its directory')
     kind = task_type_for(metadata['task_id'])
+    if 'parent_mode' in metadata:
+        require(kind in ('research', 'learning') and metadata['parent_mode'] in ('continuous', 'batched'),
+                'Invalid long task parent mode')
     require(metadata.get('task_type', 'execution') == kind, 'Task type does not match its ID prefix')
     if kind != 'execution':
         require(isinstance(metadata.get('type_source'), str) and metadata['type_source'].strip(),
@@ -243,9 +281,12 @@ def validate_metadata(metadata, expected_task_id=None):
     for index, path in enumerate(evidence):
         safe_relative_path(path, f'evidence[{index}]')
     thread = metadata['thread']
+    required_thread = {'source_thread_id', 'task_thread_id', 'project_id', 'title_sync'}
     require(isinstance(thread, dict) and
-            set(thread) == {'source_thread_id', 'task_thread_id', 'project_id', 'title_sync'},
+            required_thread <= set(thread) <= required_thread | {'title_phrase'},
             'thread metadata is incomplete')
+    if 'title_phrase' in thread:
+        validate_title_phrase(thread['title_phrase'])
     for field in ('source_thread_id', 'task_thread_id', 'project_id'):
         require(thread[field] is None or
                 (isinstance(thread[field], str) and thread[field].strip()),
@@ -659,6 +700,25 @@ def set_status(task_root, task_id, status, completed_at=None, clear_completed_at
             'title_sync': metadata['thread']['title_sync']['status']}
 
 
+@serialized_mutation
+def set_title_phrase(task_root, task_id, phrase):
+    directory = _task_directory(task_root, task_id)
+    metadata = load_card(directory, task_id)
+    require(metadata['_metadata_kind'] == 'structured',
+            'Legacy task cards are read-only; add structured metadata before changing title phrase')
+    phrase = phrase.strip()
+    validate_title_phrase(phrase)
+    if metadata['thread'].get('title_phrase') != phrase:
+        metadata['thread']['title_phrase'] = phrase
+        expected = _set_status_fields(metadata, metadata['status'])
+        write_metadata(directory / 'contract.md', metadata)
+    else:
+        expected = title_for(metadata)
+    return {'ok': True, 'task_id': task_id, 'title_phrase': phrase,
+            'expected_title': expected,
+            'title_sync': metadata['thread']['title_sync']['status']}
+
+
 def bind_thread(task_root, task_id, thread_id, project_id, observed_title):
     from task_preflight import check_new_task
     directory = _task_directory(task_root, task_id)
@@ -747,6 +807,7 @@ def _public_task(metadata):
         'task_type': task_type_for(metadata['task_id']) if metadata['_metadata_kind'] == 'structured' else None,
         'parent_task_id': metadata.get('parent_task_id'),
         'phase_id': metadata.get('phase_id'),
+        'display_status': display_status(metadata),
         'task_name': metadata['task_name'],
         'category': metadata['category'],
         'created_at': metadata['created_at'],
@@ -864,6 +925,9 @@ def main(argv=None):
     completion = change.add_mutually_exclusive_group()
     completion.add_argument('--completed-at')
     completion.add_argument('--clear-completed-at', action='store_true')
+    phrase = commands.add_parser('set-title-phrase')
+    phrase.add_argument('task_id')
+    phrase.add_argument('--phrase', required=True)
     approval = commands.add_parser('record-approved-revisions')
     approval.add_argument('task_id')
     approval.add_argument('--contract-revision', type=int, required=True)
@@ -910,6 +974,8 @@ def main(argv=None):
         elif args.command == 'set-status':
             result = set_status(args.task_root, args.task_id, args.status,
                                 args.completed_at, args.clear_completed_at, reopen_ref=args.reopen_ref, usage=args.usage)
+        elif args.command == 'set-title-phrase':
+            result = set_title_phrase(args.task_root, args.task_id, args.phrase)
         elif args.command == 'record-approved-revisions':
             result = record_approved_revisions(args.task_root, args.task_id, args.contract_revision,
                                                args.plan_revision, args.approval_ref)

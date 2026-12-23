@@ -34,6 +34,12 @@ class LongTaskTests(unittest.TestCase):
             task_id = legacy_id
         else:
             task_id = metadata.allocate_task_id(self.root, task_type=kind, type_source='user-start', year='2026')['task_id']
+            if kind == 'research':
+                # Existing phase/receipt scenarios exercise pre-v0.3 research cards.
+                source = self.root / task_id / 'type-source.json'
+                allocation = json.loads(source.read_text(encoding='utf-8'))
+                del allocation['research_policy']
+                source.write_text(json.dumps(allocation), encoding='utf-8')
         card = self.fixture.metadata(task_id, task_thread_id=None)
         card.update(task_type=kind, type_source='user-start')
         self.fixture.write_structured(card)
@@ -115,6 +121,20 @@ class LongTaskTests(unittest.TestCase):
         scope = metadata.summarize(self.root, parent_task_id=parent)
         self.assertEqual((scope['top_level_count'], scope['child_count']), (0, 1))
         self.assertEqual(scope['tasks'][0]['status'], '已验收')
+
+    def test_continuous_parent_cannot_lose_a_child_ledger(self):
+        parent = self.parent('learning')
+        path = self.root / parent / 'contract.md'
+        card = metadata.load_structured_metadata(path, parent)
+        card['parent_mode'] = 'continuous'
+        metadata._set_status_fields(card, card['status'])
+        metadata.write_metadata(path, card)
+        import task_phases
+        self.assertEqual(task_phases.inspect_plan(self.root, card, closing=True), {})
+        self.child(parent)
+        (path.parent / 'phase-plan.json').rename(path.parent / 'missing.json')
+        with self.assertRaisesRegex(ValueError, 'phase-plan'):
+            metadata.set_status(self.root, parent, '已取消')
 
     def test_child_phase_dependency_reservation_and_parent_close(self):
         parent = self.parent('research')
@@ -424,6 +444,9 @@ class LongTaskTests(unittest.TestCase):
         card.update(task_type=kind, type_source='user-start')
         card['thread']['project_id'] = project_id
         self.fixture.write_structured(card)
+        if kind == 'research':
+            from research_task import record
+            record(self.root, task_id, card['thread']['source_thread_id'], 0, {'kind': 'init'})
         return task_id, metadata.title_for(card)
 
     def test_thread_owner_is_unique_within_project(self):

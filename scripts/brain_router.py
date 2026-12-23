@@ -317,13 +317,18 @@ def iter_markdown(root: Path, vault: Path, excluded: Path | None = None) -> Iter
                 yield path
 
 
-def read_scope(scope: Scope, vault: Path) -> tuple[list[Note], list[str]]:
+def read_scope(scope: Scope, vault: Path, *, selected: set[str] | None = None,
+               inventory: set[str] | None = None) -> tuple[list[Note], list[str]]:
     root = relative_to(vault, scope.root, "project registry root")
     if not root.is_dir():
         return [], [f"Scope unavailable: {scope.root}"]
     notes, skipped = [], []
     excluded = root / "OKF" if scope.source_project == "jarvis" and scope.layer == "project" else None
     for path in iter_markdown(root, vault, excluded):
+        if inventory is not None:
+            inventory.add(path.relative_to(vault).as_posix())
+        if selected is not None and path.relative_to(vault).as_posix() not in selected:
+            continue
         try:
             raw = path.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeError):

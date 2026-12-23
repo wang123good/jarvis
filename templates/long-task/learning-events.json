@@ -1,0 +1,7 @@
+[
+  {"kind":"charter","date":"2026-01-01","ref":"<user initiation>","theme":"智能体"},
+  {"kind":"unit","date":"2026-01-01","ref":"<turn>","issue":"Q1","level":"A","unit":"U1","title":"恢复任务","source":"<book chapter>","next_step":"比较方案","skills":[{"name":"记忆设计","target":"K3","core":true}]},
+  {"kind":"read","date":"2026-01-01","ref":"<learner evidence>","unit":"U1"},
+  {"kind":"quiz","date":"2026-01-01","ref":"<consent>","unit":"U1","type":"stage","id":"A1","questions":[{"skill":"记忆设计","level":"K3","prompt":"一个月后如何恢复项目并核对过期决定？","rubric":"目标、来源、冲突处理和验证各一分，误用过期决定是关键错误","source":"<verified source>","transfer":false}]},
+  {"kind":"answer","date":"2026-01-01","ref":"<actual learner answer>","unit":"U1","id":"A1","index":1,"mode":"hinted","score":2,"critical":false,"feedback":"提示后能定位来源","error":"未区分历史与现行决定","remedy":"改用版本冲突案例复测"}
+]

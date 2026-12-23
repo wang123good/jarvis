@@ -25,6 +25,7 @@
     "contract.md"
   ],
   "thread": {
+    "title_phrase": "标题短语",
     "source_thread_id": null,
     "task_thread_id": null,
     "project_id": null,
@@ -44,7 +45,9 @@
 简单 T 默认保留以上内容，再按[四行简卡](../docs/task-lifecycle.md#简卡与规则定位)填写正文并使用[合并收尾模板](task-closure-review.md)。以下字段按实际需要展开。
 
 - task_id / contract_revision：普通执行任务使用 `T-YYMM-NNN`，由 `scripts/task_metadata.py allocate --month <YYMM>` 原子预留；旧 `JV-*` 保留原编号。contract_revision 从 1 递增，修订保留快照或精确差异及授权依据。
+- 标题短语 `thread.title_phrase`：从任务描述提炼关键概念，去首尾空白后 1–10 个字符，单行、可打印且不含 `【】`；完整任务名保留在 `task_name`。新任务必填，旧卡缺失时已绑定标题回退 `task_name`，不批量迁移；旧卡如要新建或重绑专属对话，须先补齐标题短语；未绑定任务的讨论类会话不适用。
 - 新 S/L 使用 `S-YYYY-NNN` / `L-YYYY-NNN`，结构化块加 `task_type`（`research`/`learning`）、`type_source`（用户发起引用）。T 子任务加 `parent_task_id`、`phase_id`、`parent_thread_id`、`dispatch_ref`。普通 T 不填这些字段。参见 `docs/long-tasks.md`。
+- 新 S/L 父卡结构化块加 `"parent_mode":"continuous"`，`task_name` 写用户指定主题；正文仅记方向、已知约束与下一步，以下完整 T 栏目不必填。新 S 在聊天预检前按 `docs/research-tasks.md` 初始化日志；不虚构验收或完成日期。真实执行批次按 E13a 切至 batched。
 - 任务类别：与结构化块 `category` 一致，按实际工作领域填写，不凭文件名或聊天标题推断。
 - 时间字段按 `docs/task-lifecycle.md` 的状态转换表维护。`created_at` 使用带时区的北京时间，新卡初始 `completed_at` 为 null。
 - 结构化权威：`contract.md` 仍是当前状态单一权威，其中 `task-metadata` JSON 块是机器可读部分；状态变化先用 `scripts/task_metadata.py set-status <task_id> <状态>` 更新卡片，再同步已绑定 thread。
@@ -52,7 +55,7 @@
 - 任务归属：新任务 / 延续 / 子任务；适用时记录关联或父任务 ID 及关系。同一任务沿用已确认名称与稳定 ID；名称调整保留依据，不因返修或恢复重新立项。
 - plan_revision：计划修订独立递增。
 - 关联 S/L 的 T 卡：保留各修订的快照或差异及人工批准依据；获批后通过 `task_metadata.py record-approved-revisions` 写入当前 `approved_revisions`（契约版本、计划版本、该组合的用户批准引用）。普通 T、S/L 不填此字段；不可凭旧回执或正文说明补造批准。详见 `docs/long-tasks.md`。
-- 对话绑定：source_thread_id（来源）、task_thread_id（专属对话）、project_id、task_thread_title（`【<task_id>】<任务名称>【<当前状态>】`）；旧 session_ids 如保留，只作关联历史，不代表专属绑定。
+- 对话绑定：source_thread_id（来源）、task_thread_id（专属对话）、project_id、task_thread_title（`【<task_id>】<标题短语>【<当前状态>】`）；标题短语变化用 `scripts/task_metadata.py set-title-phrase` 更新并重置同步状态；旧 session_ids 如保留，只作关联历史，不代表专属绑定。
 - session_binding_status：待聊天授权 / 待创建 / 创建中 / 已创建待核验 / 已绑定 / 阻塞 / 结果未知（选择一项）；creation_attempt_id、创建回执、标题/项目独立回读、接收确认及替代关系：
 - 分流依据：真实新任务默认规划专属聊天，用户明确授权新建且符合宿主要求后创建；缺聊天授权先在当前聊天执行授权内步骤；既有绑定任务复用。接收交接为续作，模板/测试/补录不触发；创建结果未知先查证，命名或关联失败修复已有对话。
 - 交接包：按 templates/task-session-handoff.md 填写任务卡绝对路径、任务 ID、需求摘要、契约/计划修订、授权状态、待确认项、下一步及可读来源。建会话不构成执行批准，原对话保留。

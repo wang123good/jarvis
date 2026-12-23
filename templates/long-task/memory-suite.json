@@ -1,0 +1,9 @@
+{
+  "tier":"topic",
+  "moc":"03 wiki/主题/智能体/目录.md",
+  "cases":[
+    {"group":"exact","query":"智能体长期记忆","expected":["03 wiki/主题/智能体/记忆.md"]},
+    {"group":"natural","query":"助手怎样找回上次的决定？","expected":["03 wiki/主题/智能体/记忆.md"]},
+    {"group":"cross","query":"怎样恢复任务又避免采信过期决定？","expected":["03 wiki/主题/智能体/记忆.md","03 wiki/主题/智能体/版本.md"]}
+  ]
+}

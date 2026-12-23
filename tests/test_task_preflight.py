@@ -48,6 +48,14 @@ class TaskPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Proposed chat title'):
             task_preflight.check_new_task(tasks,m['task_id'],'测试任务【执行中】')
         self.assertTrue(task_preflight.check_new_task(tasks,m['task_id'],task_metadata.title_for(m))['ok'])
+
+    def test_new_chat_requires_title_phrase(self):
+        tasks=self.root/'tasks';tasks.mkdir()
+        fixture=test_task_metadata.TaskMetadataTests();m=fixture.metadata(title_phrase=None)
+        directory=tasks/m['task_id'];directory.mkdir()
+        (directory/'contract.md').write_text('# test\n'+task_metadata.metadata_block(m),encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'require thread.title_phrase'):
+            task_preflight.check_new_task(tasks,m['task_id'])
     def test_orchestration_rule_identifiers_are_unique(self):
         identifiers = {}
         for path in (SCRIPTS.parent / 'docs/rules').glob('*.md'):
@@ -76,6 +84,11 @@ class TaskPreflightTests(unittest.TestCase):
     def test_defaults_drift_blocks(self):
         config=self.root/'config/defaults.json';d=json.loads(config.read_text(encoding='utf-8'))
         d['task_lifecycle']['session_binding']['title']='任务名称【当前状态】';config.write_text(json.dumps(d),encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'defaults disagree'):
+            task_preflight.check_governance(self.root)
+        d['task_lifecycle']['session_binding']['title']=task_preflight.TITLE_FORMAT
+        d['task_lifecycle']['session_binding']['title_phrase']['discussion_chats_exempt']=False
+        config.write_text(json.dumps(d),encoding='utf-8')
         with self.assertRaisesRegex(ValueError,'defaults disagree'):
             task_preflight.check_governance(self.root)
 

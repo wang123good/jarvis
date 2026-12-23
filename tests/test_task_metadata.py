@@ -25,7 +25,7 @@ class TaskMetadataTests(unittest.TestCase):
 
     def metadata(self, task_id='T-2612-001', name='测试任务', category='治理',
                  created_at='2026-12-03T09:00:00+08:00', completed_at=None,
-                 status='执行中', task_thread_id='thread-01'):
+                 status='执行中', task_thread_id='thread-01', title_phrase='测试短语'):
         sync = {
             'status': 'synced' if task_thread_id else 'not_applicable',
             'expected_title': None,
@@ -33,6 +33,14 @@ class TaskMetadataTests(unittest.TestCase):
             'checked_at': None,
             'error': None,
         }
+        thread = {
+            'source_thread_id': 'source-01',
+            'task_thread_id': task_thread_id,
+            'project_id': 'project-01',
+            'title_sync': sync,
+        }
+        if title_phrase is not None:
+            thread['title_phrase'] = title_phrase
         value = {
             'schema_version': 1,
             'task_id': task_id,
@@ -45,12 +53,7 @@ class TaskMetadataTests(unittest.TestCase):
             'skill_decision': {'state': 'template_or_script', 'note': '使用本地脚本'},
             'jarvis_design_decision': {'state': 'adopted', 'note': '已纳入规则'},
             'evidence': ['contract.md'],
-            'thread': {
-                'source_thread_id': 'source-01',
-                'task_thread_id': task_thread_id,
-                'project_id': 'project-01',
-                'title_sync': sync,
-            },
+            'thread': thread,
         }
         if task_thread_id:
             sync['expected_title'] = task_metadata.title_for(value)
@@ -124,7 +127,7 @@ class TaskMetadataTests(unittest.TestCase):
         self.assertTrue(loaded['delivered_at'])
         self.assertEqual(loaded['thread']['title_sync']['status'], 'pending')
         self.assertEqual(result['expected_title'],
-                         '【T-2612-001】测试任务【已交付待验收】')
+                         '【T-2612-001】测试短语【已交付待验收】')
         self.assertIn('- 状态：已交付待验收', (directory / 'contract.md').read_text(encoding='utf-8'))
 
     def test_title_readback_records_success_and_failure(self):
@@ -153,9 +156,42 @@ class TaskMetadataTests(unittest.TestCase):
         task_metadata.set_status(self.root, metadata['task_id'], '已暂停')
         sync = task_metadata.load_card(directory)['thread']['title_sync']
         self.assertEqual(sync['status'], 'unavailable')
-        self.assertEqual(sync['expected_title'], '【T-2612-001】测试任务【已暂停】')
+        self.assertEqual(sync['expected_title'], '【T-2612-001】测试短语【已暂停】')
         self.assertIsNone(sync['observed_title'])
         self.assertEqual(sync['error'], 'No Codex thread found')
+
+    def test_title_phrase_validation_and_legacy_fallback(self):
+        legacy_shape = self.metadata(title_phrase=None)
+        task_metadata.validate_metadata(legacy_shape)
+        self.assertEqual(task_metadata.title_for(legacy_shape),
+                         '【T-2612-001】测试任务【执行中】')
+        for invalid in ('', ' ', '前后有空格 ', '一二三四五六七八九十一', '第一行\n第二行', '【括号】'):
+            with self.subTest(invalid=invalid):
+                metadata = self.metadata(title_phrase=invalid)
+                with self.assertRaises(ValueError):
+                    task_metadata.validate_metadata(metadata)
+
+    def test_set_title_phrase_updates_card_and_resets_title_sync(self):
+        metadata = self.metadata()
+        directory = self.write_structured(metadata)
+        result = task_metadata.set_title_phrase(
+            self.root, metadata['task_id'], '知识库应用')
+        loaded = task_metadata.load_card(directory)
+        self.assertEqual(loaded['thread']['title_phrase'], '知识库应用')
+        self.assertEqual(loaded['thread']['title_sync']['status'], 'pending')
+        self.assertEqual(result['expected_title'],
+                         '【T-2612-001】知识库应用【执行中】')
+        self.assertEqual(task_metadata.title_for(loaded),
+                         '【T-2612-001】知识库应用【执行中】')
+        unbound = self.metadata(task_id='T-2612-002', task_thread_id=None)
+        unbound_dir = self.write_structured(unbound)
+        unbound_result = task_metadata.set_title_phrase(
+            self.root, unbound['task_id'], '未绑定短语')
+        self.assertEqual(unbound_result['expected_title'],
+                         '【T-2612-002】未绑定短语【执行中】')
+        self.assertEqual(
+            task_metadata.load_card(unbound_dir)['thread']['title_sync']['status'],
+            'not_applicable')
 
     def test_legacy_cards_are_read_only_and_reported(self):
         legacy = self.write_legacy()
@@ -321,21 +357,42 @@ class TaskMetadataTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertEqual(json.loads(output.getvalue())['task_count'], 1)
 
+    def test_cli_set_title_phrase_outputs_json(self):
+        self.write_structured(self.metadata())
+        output = io.StringIO()
+        with redirect_stdout(output):
+            exit_code = task_metadata.main([
+                '--task-root', str(self.root), 'set-title-phrase',
+                'T-2612-001', '--phrase', '知识库应用',
+            ])
+        self.assertEqual(exit_code, 0)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result['title_phrase'], '知识库应用')
+        self.assertEqual(result['expected_title'],
+                         '【T-2612-001】知识库应用【执行中】')
+
     def test_template_rules_and_defaults_expose_the_same_contract(self):
         template = (ROOT / 'templates/task.md').read_text(encoding='utf-8')
         match = task_metadata.METADATA_PATTERN.search(template)
         self.assertIsNotNone(match)
         self.assertEqual(json.loads(match.group('body'))['schema_version'], 1)
         self.assertIn('`T-YYMM-NNN`', template)
-        self.assertIn('【<task_id>】<任务名称>【<当前状态>】', template)
+        self.assertIn('"title_phrase": "标题短语"', template)
+        self.assertIn('【<task_id>】<标题短语>【<当前状态>】', template)
         session = (ROOT / 'docs/rules/session.md').read_text(encoding='utf-8')
         self.assertIn('`T-YYMM-NNN`', session)
-        self.assertIn('【<task_id>】<任务名称>【<当前状态>】', session)
+        self.assertIn('【<task_id>】<标题短语>【<当前状态>】', session)
+        self.assertIn('thread.title_phrase', session)
         defaults = json.loads((ROOT / 'config/defaults.json').read_text(encoding='utf-8'))
         metadata = defaults['task_lifecycle']['task_metadata']
+        binding = defaults['task_lifecycle']['session_binding']
         self.assertEqual(metadata['task_id_format'], 'T-YYMM-NNN')
         self.assertEqual(metadata['authority'], 'contract.md')
         self.assertFalse(metadata['thread_title_is_state_authority'])
+        self.assertEqual(binding['title'], '【<task_id>】<标题短语>【<当前状态>】')
+        self.assertEqual(binding['title_phrase']['field'], 'thread.title_phrase')
+        self.assertEqual(binding['title_phrase']['max_chars'], 10)
+        self.assertTrue(binding['title_phrase']['discussion_chats_exempt'])
 
 
 if __name__ == '__main__':
