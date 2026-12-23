@@ -1,7 +1,7 @@
 ## 项目版本与 GitHub
 
-- **C01** 本地版本：`V1.4.15`；版本上传日期：2026-12-23（Asia/Shanghai）。
-- **C02** 本次修改说明：集成 MIT cell_su7 固定源码快照、项目绘图 Skill 与隔离运行入口，提供科研图到可编辑 PPT / Illustrator 的能力；保留来源许可与离线验证，不含付费识别或桌面实测。
+- **C01** 本地版本：`V1.4.16`；版本上传日期：2026-12-23（Asia/Shanghai）。
+- **C02** 本次修改说明：按用户要求移除 cell_su7 项目 Skill、组件源码及调用入口，清理启用说明；保留历史发布记录，不再提供该组件的在线识别或 Illustrator 工作流。
 - **C03** 项目发布版本与角色入口版本独立。本地修改不递增发布版本。
 - **C04** 仓库：https://github.com/wang123good/jarvis；`origin` → `https://github.com/wang123good/jarvis.git`；主分支 `main`；项目根目录由脚本位置解析。
 
