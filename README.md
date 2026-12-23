@@ -12,7 +12,9 @@ Obsidian 承担本地中长期记忆大脑：保存项目知识、主题笔记�
 
 ![JARVIS 工作闭环：管家组织任务，知识库管理员按需整理，Obsidian 保存本地中长期记忆](docs/images/jarvis-workflow.png)
 
-当前发布版本：**V1.4.13**（2026-12-23）。版本信息见 [发布规则](docs/rules/release.md)及 [V1.4.13 发布说明](docs/releases/V1.4.13.md)。
+当前发布版本：**V1.4.15**（2026-12-23）。版本信息见 [发布规则](docs/rules/release.md)及 [V1.4.15 发布说明](docs/releases/V1.4.15.md)。
+
+科研图重建可使用 [cell_su7 绘图组件](docs/cell-su7.md)：将科研图片或已认可 SVG 转为可编辑 PPT / Illustrator 图形，提供项目 Skill、独立运行环境和离线验证入口。
 
 ## 快速试跑
 

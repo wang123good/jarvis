@@ -1,7 +1,7 @@
 ## 项目版本与 GitHub
 
-- **C01** 本地版本：`V1.4.14`；版本上传日期：2026-12-23（Asia/Shanghai）。
-- **C02** 本次修改说明：简化 GitHub 提交规则，改为 `main` 主线直提、PR 按需执行、临时试验分支独立授权；本次按用户明确授权直接提交 `main`，不创建 GitHub 分支。
+- **C01** 本地版本：`V1.4.15`；版本上传日期：2026-12-23（Asia/Shanghai）。
+- **C02** 本次修改说明：集成 MIT cell_su7 固定源码快照、项目绘图 Skill 与隔离运行入口，提供科研图到可编辑 PPT / Illustrator 的能力；保留来源许可与离线验证，不含付费识别或桌面实测。
 - **C03** 项目发布版本与角色入口版本独立。本地修改不递增发布版本。
 - **C04** 仓库：https://github.com/wang123good/jarvis；`origin` → `https://github.com/wang123good/jarvis.git`；主分支 `main`；项目根目录由脚本位置解析。
 

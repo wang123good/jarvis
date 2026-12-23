@@ -1,0 +1,372 @@
+{
+  "repository": "https://github.com/yrui-cmd/cell_su7",
+  "commit": "209ced088b4fa5056b01dbd15e6fe3df100d2364",
+  "plugin_version": "0.4.9",
+  "license": "MIT",
+  "excluded": [
+    ".github/ (upstream CI workflows)",
+    "Git metadata and untracked runtime files"
+  ],
+  "files": [
+    {
+      "path": ".gitignore",
+      "sha256": "a6df8fbc125c7f65bad72d4ceb4c2d378719f499e8ceeb827a627bb59b3e4034"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "sha256": "5782e0576d8d0f9493d05aabc4538920dcfd9c474a298c6858b98caeeb83363d"
+    },
+    {
+      "path": "LICENSE",
+      "sha256": "182e2f4ce33e02bd14c11fadeb44fd39d98339e26a143090dba9ed2c77490ede"
+    },
+    {
+      "path": "README.md",
+      "sha256": "2bc62188d25b2f90d81d9e8a0b48e1b33bde4c831779592fad61ecb4081d858c"
+    },
+    {
+      "path": "README_EN.md",
+      "sha256": "7f5cf9b74a728d915480e734183301ef743c10e06612a87dbe26af98b2f5f5bb"
+    },
+    {
+      "path": "build-release.ps1",
+      "sha256": "223683d01f9b1f695838a4a147c6d0eddeeb42627bba9f47b7710788dbdcdd0b"
+    },
+    {
+      "path": "doctor.ps1",
+      "sha256": "666f49ef9b37e2488de22446ac11c7091e35d7411e481409ece1f75816c01991"
+    },
+    {
+      "path": "doctor.py",
+      "sha256": "8d55a01a4cb904cadb23eba7696bd593ce5cf8f31fd6d963a77e60633fb857a6"
+    },
+    {
+      "path": "install.ps1",
+      "sha256": "86e1fc7752e78598991ec954155b5631fe2fd0cbd2d2298b0446d84fb1f840fc"
+    },
+    {
+      "path": "install.py",
+      "sha256": "0dfc942b3e7d6e654a42d054a67d4a844b4475724a1029ef54e012dccc25385f"
+    },
+    {
+      "path": "plugins/cell_su7/.codex-plugin/plugin.json",
+      "sha256": "4ef0918aaa5252fa7568f8c1e76ce5dd68f85b0db49d704ae97b91f676a0689d"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_no_ai/SKILL.md",
+      "sha256": "be7e05abbe594044f229c850ade4ad4b29729e2de332a873b55c30630a7add51"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_no_ai/agents/openai.yaml",
+      "sha256": "fddae22c676f5c2f2b5fc390c5c694e713f52ed7cbc0138a8465a1bc22c96684"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_no_ai/references/api.md",
+      "sha256": "897d86aa0e482e1becc493ec142ee6489a2659830271cc5a8fb27c16e067cada"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_no_ai/references/sources.md",
+      "sha256": "a1087d3a248d195759686c2fb65abf237f10f614245f8276d195c79dc4af3177"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_no_ai/references/workflow.md",
+      "sha256": "a16f616332c9b85606d7123d69bd1178e5002e551017059a7b277df5123c12c8"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/SKILL.md",
+      "sha256": "6e3fe6f3794da2353ee00b3eab5fcf8025095eed7a8d4122eb0aa9ed69efcc9e"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/agents/openai.yaml",
+      "sha256": "b50fd50dc3490586098a877fcce554cc84b348f63d51b7d016569748787f115f"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/references/backends.md",
+      "sha256": "9bd202088c2ed86aa470c840ee93fa1a280030266ad22cf76a47261ec002a1c9"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/references/illustrator-runtime.md",
+      "sha256": "5e2546e6b1dbf603bd0b60fc28f14d520100df5bdb4c1524a27339bc533a0346"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/references/illustrator-workflow.md",
+      "sha256": "c5d98b1a60d8e129a7d5075d3483381a6f7bcc32ff11011fc474e8aa22052a07"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/references/optional-no-ai.md",
+      "sha256": "029a2c0c1274f4fd21b38aef06a8f58e4ae0d4d94aa6e9fd5ca62588efef0933"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/references/platform-contract.json",
+      "sha256": "bf8bbf05b4550e4ee512b9c2ba4326fed3812ae2418fd8c5626e418a72618ee1"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/references/powerpoint-workflow.md",
+      "sha256": "ff84fa03735d7255272ff4262f62fd6a83dfaf476a09e5bad4bd5304b477da09"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/references/python-return.md",
+      "sha256": "0b8be8a5f2ca89cbb7a267c1f830f319a26812bc78760b2006aa9c014c88d107"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/references/text-workflow.md",
+      "sha256": "44e5f17796815c76716f7325f782aed963ca21a0f0253d13d85c28454d472c1c"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/references/white-overlay-diagnostics.md",
+      "sha256": "b0e7d988eb90bb6c74648f831f08edcaa73d4cf1a4ea89d719d7c780e47d41f3"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/references/workflow.md",
+      "sha256": "c2c9ae65ea6256d84ccecb86cb4826acc7ca263085a85f1bc549f1ccd2f77599"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/allocate_shibielujing_name.py",
+      "sha256": "5989adac6b5714752000cd8e19eaf74dcd2aa180d37eb8d6fab4dd6c8dfac5dd"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/assert-credit-policy.ps1",
+      "sha256": "4de1b195d893a9ff9be1bfd7adb5037af08d79b3386027436545c9b606ad0f77"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/canvas_clip.py",
+      "sha256": "f198e77af02bc673aea79cc7f4327b514ca225c4e2d5a0a23eb96ac23ea5ed26"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/cell_lct_cached_runtime.jsx",
+      "sha256": "a9abaa1d405859f16493dbf48dc04d9bea82b1dc5a87a2ad38533e2cd81c4cda"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/cell_lct_direct_runtime.jsx",
+      "sha256": "8e785f6383059dd402fee422765bfc67c4eb2f60b75ee5199049029845e55e6b"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/configure_runtime.py",
+      "sha256": "b2b60e24a568e41a16093ebab5305be79c9c2663059d38601aac6b5903083e2a"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/cull_hidden_geometry.py",
+      "sha256": "743cb5ca90fef34a39cef4105073fceaed526b771a211e025abdf10579562709"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/cursor_overlay.py",
+      "sha256": "b60c6e8d20e7b44b5ac913fc52de25b29a53131dda524cb679bb66684e5f45f3"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/desktop_bridge.py",
+      "sha256": "b5ed25b8da246a9918a8b48f1a396ae3159f38db617d9e422782ea0693377c51"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/merge_live_text.py",
+      "sha256": "b66fd602cfa7c2a2d30e1f688cb07ebda20a1e8ff6b1385625bc3d4175ad6246"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/ppt_swarm_playback.py",
+      "sha256": "cf6e06b3bb7f1fd76874e71874df037744177f1e5c04b8d289a22d84ed953d8c"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/prepare_geometry_cache.py",
+      "sha256": "1276a1d630bc7cf08d2a986f0ca01be250f923fb3adf4442afe6bbbf217f00dd"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/prepare_illustrator_cache.py",
+      "sha256": "50724362f0509f531c92aedbf8fad67c4ae495077d69d663dcc8771584f11367"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/prepare_path_playback.py",
+      "sha256": "4cca0776c77e03b2596e51e9bebcf6e07f4288ce34fb711df81e660449edb834"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/receive_and_wake.py",
+      "sha256": "eb0544f77b65533365451dc07fcf5c8b3f4c0a9d21914a82574ab7888dacadd7"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/run_cell_lct.ps1",
+      "sha256": "5900713f8423a210eba28579003d74e60fcc6a3c4b0fb2c2c503e9d08e1255c1"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/run_cell_lct_direct.ps1",
+      "sha256": "9600acbca6da6d4d05b60ba60602551f3215b2c036b2eaf09b109536d3bfdc31"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/run_cell_ppt.ps1",
+      "sha256": "dc9a6c0d6d81ee785520e15abe3af03dc48c2b582be3edc1fddea77cf8c677f8"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/run_cell_ppt_ooxml.py",
+      "sha256": "9eed80d28bdc066b28a798ba6e9380e91142fdd2be17e1d1676ddc1c32f47024"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/run_cell_su7.ps1",
+      "sha256": "9e615c9d3f9e2592da001fd00f86932e2ae6dc78a7ac8f194bba149d9d4e0d87"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/run_cell_su7.py",
+      "sha256": "9517bdeaa4702ed4959d1989c310ada808012cac956c4e49d44b7325563e2516"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/run_from_image.ps1",
+      "sha256": "b05e581562ae94b47f4a830e565cb4771fcc92ec05b3568b31bcd39e36f808b5"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/run_from_image.py",
+      "sha256": "c01875e16503c80257866a54d0a94ad37504f730d513d69d2880cc7df489e56f"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/run_from_svg.ps1",
+      "sha256": "bdbca9991baa223160dc7e308de6cb9ceb60d4e8985f01261a942d3a0fed459f"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/run_from_svg.py",
+      "sha256": "b847a9cbc6582f15a846050734d1a26c67dbadd6e3719d6a7873c3e097b42ffa"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/run_illustrator.py",
+      "sha256": "cc654a247b46416f6f63196549bf4b771ff8f8e028103a66fe22b0e034784ebe"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/run_illustrator_from_image.ps1",
+      "sha256": "21e967085c7c4aa9c4934ab12f56c874d21a2f835fff17edb65261bf942045e4"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/run_ppt_path_playback.ps1",
+      "sha256": "1b8b5352636effdfb3ae969aa7cce522ef506f92f23830e67fe80dd4f12ad8c4"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/set-xiaomiao-key.ps1",
+      "sha256": "01b334306ba2214252532ccb49158ef087fdbdcc3bbb741677859c9d9461a8d9"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/set_xiaomiao_key.py",
+      "sha256": "f21cc476b54e0fc8c07020df21777161a0395bfa170cdc581885088b7d3d7091"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/sync_cell_no_ai.py",
+      "sha256": "4312d069de1730aae2ed53b4542d3d545a828d3b8bae12a771b0a464789cfc93"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/validate_manifest.py",
+      "sha256": "fda22f44e9f099830ce0d32a5bdfd4a61f0b2cd47c981ce719956043edffba31"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/validate_vector_svg.py",
+      "sha256": "b7413902b46928f5fad6ca25261ce394ebd0abbcd6632bd6e08c0463e3b7c16d"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/vectorize-xiaomiao.ps1",
+      "sha256": "ad67503b477f08445cf28405958b1d1f9cb0de22dfb90f691f17a1d12c41a5f0"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/vectorize_xiaomiao.py",
+      "sha256": "463ab14fb3e09a17167abc17809ba941470884e0eb5717ac17f90cdd497f2497"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/xiaomiao.ps1",
+      "sha256": "2fbed26fad95515431ca04050a59b41decd9b33e38fa7f01f6053ee45bd8d888"
+    },
+    {
+      "path": "plugins/cell_su7/skills/cell_su7/scripts/xiaomiao.py",
+      "sha256": "b1ab20fab68035d57fc22d6bf37ad4769970f0d1553610a6fe5bb949644d35ee"
+    },
+    {
+      "path": "requirements.lock",
+      "sha256": "baad318551d89a36c2f8c50ca06cb382413725db4ac9ac6dc69a0e83561a726e"
+    },
+    {
+      "path": "runtime-lock.json",
+      "sha256": "74b51d94f72e0b4cd858c7b5387b14afbfa6df278480a628f6455d9302c3dac8"
+    },
+    {
+      "path": "setup.ps1",
+      "sha256": "7829643b7855ac3b9fc78f1adff20918bd951007145ed3543b180ec481e899a3"
+    },
+    {
+      "path": "setup.sh",
+      "sha256": "8a3ee3eceb61dc773df470b3f68de5eba9e5fb13f0443e3324106c8740a5fff8"
+    },
+    {
+      "path": "tests/fixtures/editable.svg",
+      "sha256": "28659a882151bd3c8ffee907fa43690532807b6e70664fc16becd48df3f3e202"
+    },
+    {
+      "path": "tests/fixtures/simple.svg",
+      "sha256": "08c30a30785d3cf43e87eb8b39f82218cc8cf0e9f0b1840808fd135a38ba496f"
+    },
+    {
+      "path": "tests/fixtures/text-manifest.json",
+      "sha256": "345be5b293edbf41dbe08500dea2965871b3deeef85e8337019703d33dd46706"
+    },
+    {
+      "path": "tests/fixtures/visibility.svg",
+      "sha256": "1aae4bb1885f59aac39d8ad9f9da8f3fa301c55a027965f57efcb25bac4e0254"
+    },
+    {
+      "path": "tests/test-illustrator-e2e.ps1",
+      "sha256": "f522c3d05fe25f8dc61d41bede03f8c78057e29f83f5d1a43692a55d6169bb3c"
+    },
+    {
+      "path": "tests/test-image-routing.ps1",
+      "sha256": "381392b8159e9530e06f3ade1d86c328c23e1677be07c7f95075a89fa4e67c20"
+    },
+    {
+      "path": "tests/test-package.ps1",
+      "sha256": "4aa71493e96f1beb36da6d3426dd07e2b37afb4c7c22dbfd3ff33d1c99747f10"
+    },
+    {
+      "path": "tests/test-powerpoint-e2e.ps1",
+      "sha256": "23be0bf251b97007b2d47616f902e81345c0d2d50509abff7d9d386a9c88777c"
+    },
+    {
+      "path": "tests/test-windows-e2e.ps1",
+      "sha256": "5f9637e835ad688f4149609c4a33a9a56f344610637e8e1863136d3a1126c5b4"
+    },
+    {
+      "path": "tests/test_balance.py",
+      "sha256": "57d5d247b2cd62eb6c9e693f8e28b873d5a9efab0288f7e2f48d7694285234f0"
+    },
+    {
+      "path": "tests/test_compound_holes.py",
+      "sha256": "fa0eaa024f9bfe9617395d4b7c54138d95b1ee003337251856589aaed7ce1ffd"
+    },
+    {
+      "path": "tests/test_cross_platform.py",
+      "sha256": "61a71dd4001cedff33ac245b027baa162af98fa181e53e1a86d873c4ff8bf357"
+    },
+    {
+      "path": "tests/test_graphic_drag.py",
+      "sha256": "7017f3f267633f9121cc73426da35e12ef21ff7eceb14e714f9f9b86ad732303"
+    },
+    {
+      "path": "tests/test_mac_illustrator.py",
+      "sha256": "a8685fbe76a54f0d6e1ce26c0063e63bf53851b17a1ca6bc9cdef3b31e87f48a"
+    },
+    {
+      "path": "tests/test_original_image.py",
+      "sha256": "78c3c73be470fbab6d4484be4e20684264ae5466011de694ae8ccd5770962635"
+    },
+    {
+      "path": "tests/test_paint_order.py",
+      "sha256": "9495fdb8fee10f6d829c1e94d248795e31b321fdc412d4240576bc913f156971"
+    },
+    {
+      "path": "tests/test_path_playback.py",
+      "sha256": "e793f439bb55f5a5fe4914d834ed0e5ca040a654196526a7f84f2a9054f417e7"
+    },
+    {
+      "path": "tests/test_receive_and_wake.py",
+      "sha256": "37670c7be0e0cb8872709bac18f3388b4294522abd687e661489fc995527b67a"
+    },
+    {
+      "path": "tests/test_sync_cell_no_ai.py",
+      "sha256": "b7e1aad7c1ebd3b21395e82cd3f73b50599a08eed2f1cc4e2e6a9f4dd6f26c70"
+    },
+    {
+      "path": "tests/test_text_positions.py",
+      "sha256": "207639d2259e4a3ec6510544f376ce3c97db4c9e37cabcabbfbfa6598597c15d"
+    },
+    {
+      "path": "tests/test_text_restoration.py",
+      "sha256": "17f127008095a666473ea539bdc04dd250b933b0e257f2da72c61056cf3bfdd3"
+    }
+  ]
+}
